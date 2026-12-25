@@ -6,17 +6,18 @@ import {
   updatePrintStatus, reissueLostCard, registerLecturerAccount,
   deleteLecturerAccount, updateStudentRecord, deleteStudentRecord,
   updateSystemPricing, createPayoutTransfer, updateRolePins,
-  startNewAcademicSession, rotateExecutiveTenurePins, updateFlutterwaveSubaccounts,
+  startNewAcademicSession, rotateExecutiveTenurePins,
 } from './actions';
 import { PrintAndReissueTabs } from './components/PrintAndReissueTabs';
 import { AdminOversightTabs } from './components/AdminOversightTabs';
-import { Shield, Users, Printer, Receipt, RefreshCw, CheckSquare, Lock, Search, GraduationCap, UserCog, Eye } from 'lucide-react';
+import { SubAdminsAndLogsTab } from './components/SubAdminsAndLogsTab';
+import { Shield, Users, Printer, Receipt, RefreshCw, CheckSquare, Lock, Search, GraduationCap, UserCog, Eye, ShieldAlert } from 'lucide-react';
 
 export default function AdminHubPage() {
   const [pin, setPin] = useState('');
   const [authenticated, setAuthenticated] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<'approve' | 'print' | 'lecturers' | 'students' | 'oversight' | 'ledger' | 'reissue'>('approve');
+  const [activeTab, setActiveTab] = useState<'approve' | 'print' | 'lecturers' | 'students' | 'oversight' | 'ledger' | 'reissue' | 'subadmins'>('approve');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [data, setData] = useState<any>(null);
   const [filterDept, setFilterDept] = useState('');
@@ -33,7 +34,11 @@ export default function AdminHubPage() {
       setAuthenticated(true);
       setData(res);
       if (!filterDept && res.departments.length > 0) setFilterDept(res.departments[0].id);
-    } else setBanner({ type: 'err', text: 'Invalid Admin Officer PIN.' });
+      const perms = res.actor.permissions;
+      if (!perms.approve && perms.print) setActiveTab('print');
+      else if (!perms.approve && perms.reissue) setActiveTab('reissue');
+      else if (!perms.approve && perms.editStudents) setActiveTab('students');
+    } else setBanner({ type: 'err', text: 'Invalid Admin or Operator PIN.' });
     setLoading(false);
   }
 
@@ -57,6 +62,8 @@ export default function AdminHubPage() {
     );
   }
 
+  const actor = data?.actor;
+  const perms = actor?.permissions || {};
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const unpaid = (data?.students || []).filter((s: any) => s.payment_status === 'Unpaid' && s.department_id === filterDept && String(s.level) === filterLevel);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -75,15 +82,22 @@ export default function AdminHubPage() {
     <main className="min-h-screen bg-slate-100 pb-12">
       <header className="bg-emerald-900 text-white px-6 py-4 shadow">
         <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-2"><Shield className="w-6 h-6 text-emerald-300" /><div><h1 className="font-bold text-lg leading-tight">UDUS Authorized Admin Hub</h1><p className="text-[11px] text-emerald-200 font-mono">Session: {data?.pricing?.active_session} • {data?.pricing?.active_tenure}</p></div></div>
+          <div className="flex items-center gap-2">
+            <Shield className="w-6 h-6 text-emerald-300" />
+            <div>
+              <h1 className="font-bold text-lg leading-tight">UDUS Admin Hub • <span className="text-emerald-300 text-sm">{actor?.name}</span></h1>
+              <p className="text-[11px] text-emerald-200 font-mono">Session: {data?.pricing?.active_session} • {actor?.role}</p>
+            </div>
+          </div>
           <div className="flex flex-wrap gap-1.5 text-xs font-semibold">
-            <button onClick={() => setActiveTab('approve')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'approve' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Users className="w-3.5 h-3.5" /> Approval</button>
-            <button onClick={() => setActiveTab('print')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'print' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Printer className="w-3.5 h-3.5" /> Print</button>
-            <button onClick={() => setActiveTab('lecturers')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'lecturers' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><GraduationCap className="w-3.5 h-3.5" /> Lecturers</button>
-            <button onClick={() => setActiveTab('students')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'students' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><UserCog className="w-3.5 h-3.5" /> Students</button>
-            <button onClick={() => setActiveTab('oversight')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'oversight' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Eye className="w-3.5 h-3.5" /> All Attendance</button>
-            <button onClick={() => setActiveTab('ledger')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'ledger' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Receipt className="w-3.5 h-3.5" /> PINs, Pricing &amp; Payouts</button>
-            <button onClick={() => setActiveTab('reissue')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'reissue' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><RefreshCw className="w-3.5 h-3.5" /> Reissue</button>
+            {perms.approve && <button onClick={() => setActiveTab('approve')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'approve' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Users className="w-3.5 h-3.5" /> Approval</button>}
+            {perms.print && <button onClick={() => setActiveTab('print')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'print' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Printer className="w-3.5 h-3.5" /> Print</button>}
+            {actor?.isMaster && <button onClick={() => setActiveTab('lecturers')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'lecturers' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><GraduationCap className="w-3.5 h-3.5" /> Lecturers</button>}
+            {perms.editStudents && <button onClick={() => setActiveTab('students')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'students' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><UserCog className="w-3.5 h-3.5" /> Students</button>}
+            {actor?.isMaster && <button onClick={() => setActiveTab('oversight')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'oversight' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Eye className="w-3.5 h-3.5" /> All Attendance</button>}
+            {actor?.isMaster && <button onClick={() => setActiveTab('ledger')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'ledger' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Receipt className="w-3.5 h-3.5" /> PINs &amp; Pricing</button>}
+            {perms.reissue && <button onClick={() => setActiveTab('reissue')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'reissue' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><RefreshCw className="w-3.5 h-3.5" /> Reissue</button>}
+            {actor?.isMaster && <button onClick={() => setActiveTab('subadmins')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'subadmins' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><ShieldAlert className="w-3.5 h-3.5" /> Sub-Admins &amp; Logs</button>}
           </div>
         </div>
       </header>
@@ -95,7 +109,7 @@ export default function AdminHubPage() {
             <select value={filterLevel} onChange={(e) => { setFilterLevel(e.target.value); setSelectedIds([]); }} className="w-40 px-3 py-2 border rounded-lg text-sm bg-white text-slate-900">{[100, 200, 300, 400, 500].map((l) => <option key={l} value={l} className="bg-white text-slate-900">{l} Level</option>)}</select>
           </div>
         )}
-        {activeTab === 'approve' ? (
+        {activeTab === 'approve' && perms.approve ? (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-2 bg-white p-5 rounded-xl border space-y-4">
               <div className="flex justify-between"><h2 className="font-bold text-slate-900">Unpaid ({unpaid.length})</h2>{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}<button type="button" onClick={() => setSelectedIds(unpaid.map((s: any) => s.id))} className="text-xs text-emerald-700 font-bold">Select All</button></div>
@@ -128,6 +142,8 @@ export default function AdminHubPage() {
               <button type="submit" disabled={loading || selectedIds.length === 0} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold text-sm">Approve &amp; Activate ({selectedIds.length})</button>
             </form>
           </div>
+        ) : activeTab === 'subadmins' && actor?.isMaster ? (
+          <SubAdminsAndLogsTab pin={pin} subAdmins={data?.subAdmins || []} auditLogs={data?.auditLogs || []} onRefresh={() => loadAll(pin)} onNotify={setBanner} />
         ) : activeTab === 'students' || activeTab === 'oversight' ? (
           <AdminOversightTabs
             activeTab={activeTab} pin={pin} data={data}
@@ -136,14 +152,14 @@ export default function AdminHubPage() {
           />
         ) : (
           <PrintAndReissueTabs
-            activeTab={activeTab} data={data} paidFiltered={paid} filterDept={filterDept} filterLevel={filterLevel} pin={pin} loading={loading}
+            activeTab={activeTab as 'print' | 'ledger' | 'reissue' | 'lecturers'} data={data} paidFiltered={paid} filterDept={filterDept} filterLevel={filterLevel} pin={pin} loading={loading}
             onStatusChange={async (ids, next) => { await updatePrintStatus(pin, ids, next); await loadAll(pin); }}
             onReissue={async (adm) => { const r = await reissueLostCard(pin, adm); setBanner(r.success ? { type: 'ok', text: `Issued V${r.version} (${r.newToken})` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onAddLecturer={async (sId, name, dId, pPin) => { const r = await registerLecturerAccount(pin, sId, name, dId, pPin); setBanner(r.success ? { type: 'ok', text: `Lecturer ${sId} saved!` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onDeleteLecturer={async (id, name) => { const r = await deleteLecturerAccount(pin, id); setBanner(r.success ? { type: 'ok', text: `Removed ${name}` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onSavePricing={async (c, ren, rFee, sPct, repP, aId, aPct) => { const r = await updateSystemPricing(pin, c, ren, rFee, sPct, repP, aId, aPct); setBanner(r.success ? { type: 'ok', text: 'Agreed prices & percentages updated!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onSaveRolePins={async (sP, eP, aId, aP) => { const r = await updateRolePins(pin, sP, eP, aId, aP); setBanner(r.success ? { type: 'ok', text: 'Role & Chapter PINs updated!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
-            onSaveSubaccounts={async (sugSub, assocId, assocSub) => { const r = await updateFlutterwaveSubaccounts(pin, sugSub, assocId, assocSub); setBanner(r.success ? { type: 'ok', text: 'Flutterwave Subaccount IDs saved!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
+            onSaveSubaccounts={async () => {}}
             onNewSession={async (sess) => { const r = await startNewAcademicSession(pin, sess); setBanner(r.success ? { type: 'ok', text: `Session ${sess} started! All cards frozen until renewed.` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onRotateTenure={async (ten) => { const r = await rotateExecutiveTenurePins(pin, ten); setBanner(r.success ? { type: 'ok', text: `Tenure rotated to ${ten}! New SUG PIN: ${r.newSugPin}` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onSendPayout={async (p) => { const r = await createPayoutTransfer(pin, p); setBanner(r.success ? { type: 'ok', text: 'Transfer recorded as Pending Approval!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}

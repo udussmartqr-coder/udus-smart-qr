@@ -2,14 +2,16 @@
 
 import crypto from 'crypto';
 import { getSupabaseAdmin } from '@/lib/supabase';
+import { resolveAdminActor, recordAuditLog } from './subAdminActions';
 
 export async function verifyAdminPin(pin: string): Promise<boolean> {
-  const expectedPin = process.env.ADMIN_ACCESS_PIN || '224678';
-  return pin.trim() === expectedPin;
+  const actor = await resolveAdminActor(pin);
+  return actor.authorized;
 }
 
 export async function fetchAdminDashboardData(pin: string) {
-  if (!(await verifyAdminPin(pin))) return { authorized: false as const };
+  const actor = await resolveAdminActor(pin);
+  if (!actor.authorized) return { authorized: false as const };
   const supabase = getSupabaseAdmin();
 
   const [
@@ -23,6 +25,8 @@ export async function fetchAdminDashboardData(pin: string) {
     { data: revokedTokens },
     { data: lecturers },
     { data: payouts },
+    { data: subAdmins },
+    { data: auditLogs },
   ] = await Promise.all([
     supabase.from('system_pricing').select('*').eq('id', 1).single(),
     supabase.from('associations').select('*').order('code'),
@@ -34,10 +38,13 @@ export async function fetchAdminDashboardData(pin: string) {
     supabase.from('revoked_tokens').select('*').order('revoked_at', { ascending: false }),
     supabase.from('lecturers').select('*, departments(code, name)').order('created_at', { ascending: false }),
     supabase.from('payout_transfers').select('*').order('created_at', { ascending: false }),
+    actor.isMaster ? supabase.from('sub_admins').select('*').order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
+    actor.isMaster ? supabase.from('admin_audit_logs').select('*').order('created_at', { ascending: false }).limit(150) : Promise.resolve({ data: [] }),
   ]);
 
   return {
     authorized: true as const,
+    actor,
     pricing: pricing || {
       card_fee_ngn: 1500, renewal_fee_ngn: 1000, reissue_fee_ngn: 1500,
       sug_percentage: 15, class_rep_percentage: 5, sug_pin: '556677',
@@ -52,6 +59,8 @@ export async function fetchAdminDashboardData(pin: string) {
     revokedTokens: revokedTokens || [],
     lecturers: lecturers || [],
     payouts: payouts || [],
+    subAdmins: subAdmins || [],
+    auditLogs: auditLogs || [],
   };
 }
 
@@ -59,26 +68,25 @@ export async function updateSystemPricing(
   pin: string, cardFee: number, renewalFee: number, reissueFee: number,
   sugPct: number, repPct: number, assocId?: string, assocPct?: number
 ) {
-  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
+  const actor = await resolveAdminActor(pin);
+  if (!actor.isMaster) return { success: false, error: 'Only Master Admin can update pricing.' };
   const supabase = getSupabaseAdmin();
 
-  const { error } = await supabase
-    .from('system_pricing')
-    .update({
-      card_fee_ngn: cardFee, renewal_fee_ngn: renewalFee, reissue_fee_ngn: reissueFee,
-      sug_percentage: sugPct, class_rep_percentage: repPct, updated_at: new Date().toISOString(),
-    })
-    .eq('id', 1);
+  const { error } = await supabase.from('system_pricing').update({
+    card_fee_ngn: cardFee, renewal_fee_ngn: renewalFee, reissue_fee_ngn: reissueFee,
+    sug_percentage: sugPct, class_rep_percentage: repPct, updated_at: new Date().toISOString(),
+  }).eq('id', 1);
   if (error) return { success: false, error: error.message };
 
   if (assocId && assocPct !== undefined) {
     await supabase.from('associations').update({ percentage: assocPct }).eq('id', assocId);
   }
+  await recordAuditLog(actor, 'PRICING_UPDATED', `Set New=₦${cardFee}, Renewal=₦${renewalFee}, Reissue=₦${reissueFee}, SUG=${sugPct}%, Rep=${repPct}%`);
   return { success: true };
 }
-
 export async function updateRolePins(pin: string, sugPin: string, examPin: string, assocId?: string, assocPin?: string) {
-  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
+  const actor = await resolveAdminActor(pin);
+  if (!actor.isMaster) return { success: false, error: 'Only Master Admin can update Role PINs.' };
   const supabase = getSupabaseAdmin();
 
   if (/^\d{6}$/.test(sugPin.trim()) && /^\d{6}$/.test(examPin.trim())) {
@@ -89,47 +97,48 @@ export async function updateRolePins(pin: string, sugPin: string, examPin: strin
     const { error } = await supabase.from('associations').update({ chapter_pin: assocPin.trim() }).eq('id', assocId);
     if (error) return { success: false, error: error.message };
   }
+  await recordAuditLog(actor, 'ROLE_PINS_UPDATED', 'Updated SUG, Exam Officer, or Association Chapter PIN');
   return { success: true };
 }
+
 export async function startNewAcademicSession(pin: string, nextSessionLabel: string) {
-  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
+  const actor = await resolveAdminActor(pin);
+  if (!actor.isMaster) return { success: false, error: 'Only Master Admin can start a new session.' };
   const cleanSession = nextSessionLabel.trim();
   if (!cleanSession) return { success: false, error: 'Enter the new academic session (e.g. 2026/2027).' };
 
   const supabase = getSupabaseAdmin();
   await supabase.from('system_pricing').update({ active_session: cleanSession }).eq('id', 1);
-
-  const { error } = await supabase
-    .from('students')
-    .update({ payment_status: 'Unpaid', is_returning: true })
-    .eq('payment_status', 'Paid');
-
+  const { error } = await supabase.from('students').update({ payment_status: 'Unpaid', is_returning: true }).eq('payment_status', 'Paid');
   if (error) return { success: false, error: error.message };
+
+  await recordAuditLog(actor, 'SESSION_ROLLED_OVER', `Started academic session ${cleanSession} and froze active cards`);
   return { success: true };
 }
 
 export async function rotateExecutiveTenurePins(pin: string, nextTenureLabel: string) {
-  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
+  const actor = await resolveAdminActor(pin);
+  if (!actor.isMaster) return { success: false, error: 'Only Master Admin can rotate tenure PINs.' };
   const cleanTenure = nextTenureLabel.trim();
-  if (!cleanTenure) return { success: false, error: 'Enter the new executive tenure label (e.g. 2026/2027 EXCO).' };
+  if (!cleanTenure) return { success: false, error: 'Enter the new executive tenure label.' };
 
   const supabase = getSupabaseAdmin();
   const newSugPin = String(crypto.randomInt(100000, 999999));
-
   await supabase.from('system_pricing').update({ sug_pin: newSugPin, active_tenure: cleanTenure }).eq('id', 1);
 
   const { data: assocs } = await supabase.from('associations').select('id');
   for (const a of assocs || []) {
-    const randomAssocPin = String(crypto.randomInt(100000, 999999));
-    await supabase.from('associations').update({ chapter_pin: randomAssocPin }).eq('id', a.id);
+    await supabase.from('associations').update({ chapter_pin: String(crypto.randomInt(100000, 999999)) }).eq('id', a.id);
   }
+  await recordAuditLog(actor, 'TENURE_PINS_ROTATED', `Rotated executive tenure to ${cleanTenure}`);
   return { success: true, newSugPin };
 }
 
 export async function approveClassRepBatch(input: {
   pin: string; studentIds: string[]; classRepName: string; facultyId: string; departmentId: string; level: number;
 }) {
-  if (!(await verifyAdminPin(input.pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
+  const actor = await resolveAdminActor(input.pin);
+  if (!actor.authorized || !actor.permissions.approve) return { success: false, error: 'Permission denied: Batch Approval.' };
   if (input.studentIds.length === 0) return { success: false, error: 'Select at least one student.' };
   if (!input.classRepName.trim()) return { success: false, error: 'Class Rep Name is required.' };
 
@@ -147,48 +156,44 @@ export async function approveClassRepBatch(input: {
   const totalAssocPct = (links || []).reduce((sum: number, l: any) => sum + Number(l.associations?.percentage || 0), 0);
   const newFee = Number(pricing?.card_fee_ngn ?? 1500);
   const renewalFee = Number(pricing?.renewal_fee_ngn ?? 1000);
-
   const newStudents = (selectedStudents || []).filter((s) => !s.is_returning);
   const returningStudents = (selectedStudents || []).filter((s) => s.is_returning);
 
   const gross = newStudents.length * newFee + returningStudents.length * renewalFee;
-  const sugCut = Math.round((gross * Number(pricing?.sug_percentage ?? 0)) / 100);
+  const sugCut = Math.round((gross * Number(pricing?.sug_percentage ?? 15)) / 100);
   const assocCut = Math.round((gross * totalAssocPct) / 100);
-  const repBonus = Math.round((gross * Number(pricing?.class_rep_percentage ?? 0)) / 100);
-  const net = gross - sugCut - assocCut - repBonus;
+  const repBonus = Math.round((gross * Number(pricing?.class_rep_percentage ?? 5)) / 100);
   const batchCode = `BATCH-${Date.now().toString().slice(-6)}`;
 
-  const { data: batchRecord, error: bErr } = await supabase
-    .from('remittance_batches')
-    .insert({
-      batch_code: batchCode, class_rep_name: input.classRepName.trim().toUpperCase(),
-      faculty_id: input.facultyId, department_id: input.departmentId, level: input.level,
-      student_count: (selectedStudents || []).length, unit_fee_ngn: newFee, gross_amount_ngn: gross,
-      rep_commission_ngn: assocCut, sug_commission_ngn: sugCut, net_remitted_ngn: net,
-      academic_session: pricing?.active_session || '2025/2026',
-    })
-    .select('id').single();
+  const { data: batchRecord, error: bErr } = await supabase.from('remittance_batches').insert({
+    batch_code: batchCode, class_rep_name: input.classRepName.trim().toUpperCase(),
+    faculty_id: input.facultyId, department_id: input.departmentId, level: input.level,
+    student_count: (selectedStudents || []).length, unit_fee_ngn: newFee, gross_amount_ngn: gross,
+    rep_commission_ngn: assocCut, sug_commission_ngn: sugCut, net_remitted_ngn: gross - sugCut - assocCut - repBonus,
+    academic_session: pricing?.active_session || '2025/2026',
+  }).select('id').single();
 
   if (bErr || !batchRecord) return { success: false, error: bErr?.message || 'Batch error' };
 
-  if (newStudents.length > 0) {
-    await supabase.from('students').update({ payment_status: 'Paid', print_status: 'Unprinted', remittance_batch_id: batchRecord.id }).in('id', newStudents.map((s) => s.id));
-  }
-  if (returningStudents.length > 0) {
-    await supabase.from('students').update({ payment_status: 'Paid', print_status: 'Handed to Class Rep', remittance_batch_id: batchRecord.id }).in('id', returningStudents.map((s) => s.id));
-  }
+  if (newStudents.length > 0) await supabase.from('students').update({ payment_status: 'Paid', print_status: 'Unprinted', remittance_batch_id: batchRecord.id }).in('id', newStudents.map((s) => s.id));
+  if (returningStudents.length > 0) await supabase.from('students').update({ payment_status: 'Paid', print_status: 'Handed to Class Rep', remittance_batch_id: batchRecord.id }).in('id', returningStudents.map((s) => s.id));
 
+  await recordAuditLog(actor, 'BATCH_APPROVED', `Approved ${batchCode} (${newStudents.length} new, ${returningStudents.length} renewals) for Rep ${input.classRepName.toUpperCase()}`);
   return { success: true, batchCode, count: (selectedStudents || []).length, newCount: newStudents.length, renewalCount: returningStudents.length };
 }
 export async function updatePrintStatus(pin: string, studentIds: string[], nextStatus: 'Unprinted' | 'Printed & Bundled' | 'Handed to Class Rep') {
-  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized' };
+  const actor = await resolveAdminActor(pin);
+  if (!actor.authorized || !actor.permissions.print) return { success: false, error: 'Permission denied: Print Queue.' };
   const supabase = getSupabaseAdmin();
   const { error } = await supabase.from('students').update({ print_status: nextStatus }).in('id', studentIds);
-  return error ? { success: false, error: error.message } : { success: true };
+  if (error) return { success: false, error: error.message };
+  await recordAuditLog(actor, 'PRINT_STATUS_UPDATED', `Marked ${studentIds.length} card(s) as ${nextStatus}`);
+  return { success: true };
 }
 
 export async function reissueLostCard(pin: string, admissionNumber: string) {
-  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized' };
+  const actor = await resolveAdminActor(pin);
+  if (!actor.authorized || !actor.permissions.reissue) return { success: false, error: 'Permission denied: Reissue.' };
   const cleanAdm = admissionNumber.trim().toUpperCase();
   const supabase = getSupabaseAdmin();
 
@@ -210,11 +215,13 @@ export async function reissueLostCard(pin: string, admissionNumber: string) {
   const newQrToken = `UDUS-${student.admission_number}-${hmac}`;
 
   await supabase.from('students').update({ qr_token: newQrToken, card_version: nextVersion, payment_status: 'Paid', print_status: 'Unprinted' }).eq('id', student.id);
+  await recordAuditLog(actor, 'CARD_REISSUED', `Revoked ${student.qr_token} and issued V${nextVersion} for ${cleanAdm}`);
   return { success: true, newToken: newQrToken, version: nextVersion };
 }
 
 export async function createPayoutTransfer(pin: string, input: { recipientType: 'SUG' | 'ASSOCIATION'; associationId?: string; recipientLabel: string; amount: number; bankName: string; accountNumber: string; transactionRef: string }) {
-  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized' };
+  const actor = await resolveAdminActor(pin);
+  if (!actor.isMaster) return { success: false, error: 'Only Master Admin can log payouts.' };
   const supabase = getSupabaseAdmin();
   const { error } = await supabase.from('payout_transfers').insert({
     recipient_type: input.recipientType === 'ASSOCIATION' ? 'DEPARTMENT' : 'SUG',
@@ -223,7 +230,9 @@ export async function createPayoutTransfer(pin: string, input: { recipientType: 
     bank_name: input.bankName.trim().toUpperCase(), account_number: input.accountNumber.trim(),
     transaction_ref: input.transactionRef.trim().toUpperCase(), status: 'Pending',
   });
-  return error ? { success: false, error: error.message } : { success: true };
+  if (error) return { success: false, error: error.message };
+  await recordAuditLog(actor, 'PAYOUT_RECORDED', `Logged ₦${input.amount.toLocaleString()} transfer to ${input.recipientLabel} (Ref: ${input.transactionRef})`);
+  return { success: true };
 }
 
 export async function respondToPayout(payoutId: string, decision: 'Confirmed' | 'Denied', note?: string) {
@@ -233,35 +242,48 @@ export async function respondToPayout(payoutId: string, decision: 'Confirmed' | 
 }
 
 export async function registerLecturerAccount(pin: string, staffId: string, fullName: string, departmentId: string, personalPin: string) {
-  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized' };
+  const actor = await resolveAdminActor(pin);
+  if (!actor.isMaster) return { success: false, error: 'Only Master Admin can manage Lecturers.' };
   const supabase = getSupabaseAdmin();
   const { error } = await supabase.from('lecturers').upsert({ staff_id: staffId.trim().toUpperCase(), full_name: fullName.trim().toUpperCase(), department_id: departmentId || null, personal_pin: personalPin.trim(), is_active: true }, { onConflict: 'staff_id' });
-  return error ? { success: false, error: error.message } : { success: true };
+  if (error) return { success: false, error: error.message };
+  await recordAuditLog(actor, 'LECTURER_SAVED', `Saved Lecturer ${staffId.toUpperCase()} (${fullName.toUpperCase()})`);
+  return { success: true };
 }
 
 export async function deleteLecturerAccount(pin: string, lecturerId: string) {
-  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized' };
+  const actor = await resolveAdminActor(pin);
+  if (!actor.isMaster) return { success: false, error: 'Unauthorized' };
   const supabase = getSupabaseAdmin();
   const { error } = await supabase.from('lecturers').delete().eq('id', lecturerId);
-  return error ? { success: false, error: error.message } : { success: true };
+  if (error) return { success: false, error: error.message };
+  await recordAuditLog(actor, 'LECTURER_REMOVED', `Removed lecturer ID ${lecturerId}`);
+  return { success: true };
 }
 
 export async function updateStudentRecord(pin: string, studentId: string, updates: { full_name: string; admission_number: string; department_id: string; level: number; payment_status: 'Paid' | 'Unpaid' }) {
-  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized' };
+  const actor = await resolveAdminActor(pin);
+  if (!actor.authorized || !actor.permissions.editStudents) return { success: false, error: 'Permission denied: Edit Students.' };
   const supabase = getSupabaseAdmin();
   const { error } = await supabase.from('students').update({ full_name: updates.full_name.trim().toUpperCase(), admission_number: updates.admission_number.trim().toUpperCase(), department_id: updates.department_id, level: Number(updates.level), payment_status: updates.payment_status }).eq('id', studentId);
-  return error ? { success: false, error: error.message } : { success: true };
+  if (error) return { success: false, error: error.message };
+  await recordAuditLog(actor, 'STUDENT_UPDATED', `Edited student ${updates.admission_number.toUpperCase()} (${updates.payment_status})`);
+  return { success: true };
 }
 
 export async function deleteStudentRecord(pin: string, studentId: string) {
-  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized' };
+  const actor = await resolveAdminActor(pin);
+  if (!actor.authorized || !actor.permissions.editStudents) return { success: false, error: 'Permission denied: Delete Students.' };
   const supabase = getSupabaseAdmin();
   const { error } = await supabase.from('students').delete().eq('id', studentId);
-  return error ? { success: false, error: error.message } : { success: true };
+  if (error) return { success: false, error: error.message };
+  await recordAuditLog(actor, 'STUDENT_DELETED', `Deleted student record ${studentId}`);
+  return { success: true };
 }
 
 export async function fetchAllSessionsAdmin(pin: string) {
-  if (!(await verifyAdminPin(pin))) return { success: false as const, error: 'Unauthorized' };
+  const actor = await resolveAdminActor(pin);
+  if (!actor.isMaster) return { success: false as const, error: 'Master Admin only.' };
   const supabase = getSupabaseAdmin();
   const { data: sessions, error } = await supabase.from('lecture_sessions').select('id, course_code, course_title, lecturer_name, session_pin, is_active, created_at').order('created_at', { ascending: false }).limit(100);
   if (error) return { success: false as const, error: error.message };
@@ -276,30 +298,11 @@ export async function fetchAllSessionsAdmin(pin: string) {
 }
 
 export async function adminForceCloseSession(pin: string, sessionId: string) {
-  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized' };
+  const actor = await resolveAdminActor(pin);
+  if (!actor.isMaster) return { success: false, error: 'Master Admin only.' };
   const supabase = getSupabaseAdmin();
   const { error } = await supabase.from('lecture_sessions').update({ is_active: false }).eq('id', sessionId);
-  return error ? { success: false, error: error.message } : { success: true };
-}
-export async function updateFlutterwaveSubaccounts(
-  pin: string,
-  sugSubaccount: string,
-  assocId?: string,
-  assocSubaccount?: string
-) {
-  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
-  const supabase = getSupabaseAdmin();
-
-  await supabase
-    .from('system_pricing')
-    .update({ flw_sug_subaccount: sugSubaccount.trim() || null })
-    .eq('id', 1);
-
-  if (assocId) {
-    await supabase
-      .from('associations')
-      .update({ flw_subaccount_id: assocSubaccount?.trim() || null })
-      .eq('id', assocId);
-  }
+  if (error) return { success: false, error: error.message };
+  await recordAuditLog(actor, 'SESSION_FORCE_CLOSED', `Force-closed lecture session ${sessionId}`);
   return { success: true };
 }
