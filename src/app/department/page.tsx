@@ -2,9 +2,9 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { verifyRolePin } from '@/lib/roleAuth';
-import { fetchAdminDashboardData, respondToPayout } from '../admin/actions';
-import { Building2, Users, CheckCircle2, FileSpreadsheet, Lock, Wallet, Check, X } from 'lucide-react';
+import { verifyRolePin, fetchStakeholderDashboardData } from '@/lib/roleAuth';
+import { respondToPayout } from '../admin/actions';
+import { Building2, Users, FileSpreadsheet, Lock, Wallet, Check, X } from 'lucide-react';
 
 export default function DepartmentPortalPage() {
   const [pin, setPin] = useState('');
@@ -16,22 +16,25 @@ export default function DepartmentPortalPage() {
   const [denyId, setDenyId] = useState<string | null>(null);
   const [denyNote, setDenyNote] = useState('');
 
-  async function refresh() {
-    const res = await fetchAdminDashboardData('224678');
+  async function refresh(activePin = pin) {
+    const res = await fetchStakeholderDashboardData('hod', activePin);
     if (res.authorized) {
       setData(res);
-      if (!selectedDeptId && res.departments.length > 0) setSelectedDeptId(res.departments[0].id);
+      if (!selectedDeptId && res.departments.length > 0) {
+        setSelectedDeptId(res.departments[0].id);
+      }
     }
   }
 
   async function handleUnlock(e: React.FormEvent) {
     e.preventDefault();
+    setErr(null);
     if (!(await verifyRolePin('hod', pin))) {
       setErr('Invalid HOD / Association President PIN.');
       return;
     }
     setAuth(true);
-    await refresh();
+    await refresh(pin);
   }
 
   if (!auth) {
@@ -50,10 +53,11 @@ export default function DepartmentPortalPage() {
       </main>
     );
   }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const activeDept = (data?.departments || []).find((d: any) => d.id === selectedDeptId);
+  const activeDept = (data?.departments ?? []).find((d: any) => d.id === selectedDeptId);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const all = (data?.students || []).filter((s: any) => s.department_id === selectedDeptId);
+  const all = (data?.students ?? []).filter((s: any) => s.department_id === selectedDeptId);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const paid = all.filter((s: any) => s.payment_status === 'Paid');
   const cardPrice = Number(data?.pricing?.card_fee_ngn || 0);
@@ -61,9 +65,8 @@ export default function DepartmentPortalPage() {
   const deptGross = paid.length * cardPrice;
   const deptEarned = Math.round((deptGross * deptPct) / 100);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const deptPayouts = (data?.payouts || []).filter((p: any) => p.recipient_type === 'DEPARTMENT' && p.department_id === selectedDeptId);
+  const deptPayouts = (data?.payouts ?? []).filter((p: any) => p.recipient_type === 'DEPARTMENT' && p.department_id === selectedDeptId);
   const levels = Array.from({ length: 5 }, (_, i) => (i + 1) * 100);
-
   return (
     <main className="min-h-screen bg-slate-100 pb-12">
       <header className="bg-emerald-900 text-white px-6 py-4 shadow">
@@ -77,7 +80,7 @@ export default function DepartmentPortalPage() {
           <label className="block text-xs font-bold text-slate-600 mb-1">Select Department / Association Chapter</label>
           <select value={selectedDeptId} onChange={(e) => setSelectedDeptId(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm text-slate-900">
             {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-            {(data?.departments || []).map((d: any) => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
+            {(data?.departments ?? []).map((d: any) => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
           </select>
         </div>
 
@@ -101,9 +104,9 @@ export default function DepartmentPortalPage() {
                   </div>
                   {p.status === 'Pending' ? (
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <button type="button" onClick={async () => { await respondToPayout(p.id, 'Confirmed'); await refresh(); }} className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white font-bold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Confirm Received</button>
+                      <button type="button" onClick={async () => { await respondToPayout(p.id, 'Confirmed'); await refresh(pin); }} className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white font-bold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Confirm Received</button>
                       {denyId === p.id ? (
-                        <div className="flex gap-1"><input placeholder="Reason..." value={denyNote} onChange={(e) => setDenyNote(e.target.value)} className="px-2 py-1 border rounded text-slate-900" /><button type="button" onClick={async () => { await respondToPayout(p.id, 'Denied', denyNote); setDenyId(null); setDenyNote(''); await refresh(); }} className="px-2 py-1 bg-red-700 text-white rounded font-bold">Submit</button></div>
+                        <div className="flex gap-1"><input placeholder="Reason..." value={denyNote} onChange={(e) => setDenyNote(e.target.value)} className="px-2 py-1 border rounded text-slate-900" /><button type="button" onClick={async () => { await respondToPayout(p.id, 'Denied', denyNote); setDenyId(null); setDenyNote(''); await refresh(pin); }} className="px-2 py-1 bg-red-700 text-white rounded font-bold">Submit</button></div>
                       ) : (
                         <button type="button" onClick={() => setDenyId(p.id)} className="px-3 py-1.5 rounded-lg bg-red-100 text-red-700 font-bold flex items-center gap-1"><X className="w-3.5 h-3.5" /> Deny</button>
                       )}
