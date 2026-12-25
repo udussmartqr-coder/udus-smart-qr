@@ -2,21 +2,39 @@
 
 import { getSupabaseAdmin } from '@/lib/supabase';
 
-export async function searchLecturerSessions(query: string) {
-  const clean = query.trim().toUpperCase();
+export async function authenticateLecturer(staffId: string, personalPin: string) {
+  const cleanId = staffId.trim().toUpperCase();
+  const cleanPin = personalPin.trim();
   const supabase = getSupabaseAdmin();
 
-  let req = supabase
-    .from('lecture_sessions')
-    .select('id, course_code, course_title, lecturer_name, session_pin, session_date, is_active, created_at')
-    .order('created_at', { ascending: false })
-    .limit(40);
+  const { data: lecturer, error } = await supabase
+    .from('lecturers')
+    .select('id, staff_id, full_name, is_active, departments(code, name)')
+    .eq('staff_id', cleanId)
+    .eq('personal_pin', cleanPin)
+    .eq('is_active', true)
+    .maybeSingle();
 
-  if (clean) {
-    req = req.or(`course_code.ilike.%${clean}%,lecturer_name.ilike.%${clean}%`);
+  if (error || !lecturer) {
+    return { success: false as const, error: 'Invalid Staff ID or Personal PIN.' };
   }
 
-  const { data: sessions, error } = await req;
+  return { success: true as const, lecturer };
+}
+
+export async function fetchMyLecturerSessions(lecturerId: string, staffId: string, personalPin: string) {
+  const auth = await authenticateLecturer(staffId, personalPin);
+  if (!auth.success || auth.lecturer.id !== lecturerId) {
+    return { success: false as const, error: 'Unauthorized' };
+  }
+
+  const supabase = getSupabaseAdmin();
+  const { data: sessions, error } = await supabase
+    .from('lecture_sessions')
+    .select('id, course_code, course_title, lecturer_name, session_pin, session_date, is_active, created_at')
+    .eq('lecturer_id', lecturerId)
+    .order('created_at', { ascending: false });
+
   if (error) return { success: false as const, error: error.message };
 
   const sessionIds = (sessions || []).map((s) => s.id);
@@ -54,12 +72,13 @@ export async function fetchSessionAttendees(sessionId: string) {
   return { success: true as const, attendees: data || [] };
 }
 
-export async function closeLectureSession(sessionId: string) {
+export async function closeMyLectureSession(sessionId: string, lecturerId: string) {
   const supabase = getSupabaseAdmin();
   const { error } = await supabase
     .from('lecture_sessions')
     .update({ is_active: false })
-    .eq('id', sessionId);
+    .eq('id', sessionId)
+    .eq('lecturer_id', lecturerId);
 
   if (error) return { success: false as const, error: error.message };
   return { success: true as const };

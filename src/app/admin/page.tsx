@@ -2,20 +2,17 @@
 
 import React, { useState } from 'react';
 import {
-  verifyAdminPin,
-  fetchAdminDashboardData,
-  approveClassRepBatch,
-  updatePrintStatus,
-  reissueLostCard,
+  verifyAdminPin, fetchAdminDashboardData, approveClassRepBatch,
+  updatePrintStatus, reissueLostCard, registerLecturerAccount,
 } from './actions';
 import { PrintAndReissueTabs } from './components/PrintAndReissueTabs';
-import { Shield, Users, Printer, Receipt, RefreshCw, CheckSquare, Lock, Search } from 'lucide-react';
+import { Shield, Users, Printer, Receipt, RefreshCw, CheckSquare, Lock, Search, GraduationCap } from 'lucide-react';
 
 export default function AdminHubPage() {
   const [pin, setPin] = useState('');
   const [authenticated, setAuthenticated] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<'approve' | 'print' | 'ledger' | 'reissue'>('approve');
+  const [activeTab, setActiveTab] = useState<'approve' | 'print' | 'ledger' | 'reissue' | 'lecturers'>('approve');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [data, setData] = useState<any>(null);
   const [filterDept, setFilterDept] = useState('');
@@ -85,6 +82,7 @@ export default function AdminHubPage() {
           <div className="flex flex-wrap gap-2 text-xs font-semibold">
             <button onClick={() => setActiveTab('approve')} className={`px-3 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'approve' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Users className="w-4 h-4" /> Approval</button>
             <button onClick={() => setActiveTab('print')} className={`px-3 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'print' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Printer className="w-4 h-4" /> A4 Print</button>
+            <button onClick={() => setActiveTab('lecturers')} className={`px-3 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'lecturers' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><GraduationCap className="w-4 h-4" /> Lecturers</button>
             <button onClick={() => setActiveTab('ledger')} className={`px-3 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'ledger' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Receipt className="w-4 h-4" /> Ledger</button>
             <button onClick={() => setActiveTab('reissue')} className={`px-3 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'reissue' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><RefreshCw className="w-4 h-4" /> Reissue</button>
           </div>
@@ -143,6 +141,7 @@ export default function AdminHubPage() {
             activeTab={activeTab} data={data} paidFiltered={paid} filterDept={filterDept} filterLevel={filterLevel} pin={pin} loading={loading}
             onStatusChange={async (ids, next) => { await updatePrintStatus(pin, ids, next); await loadAll(pin); }}
             onReissue={async (adm, fee) => { const r = await reissueLostCard(pin, adm, fee); setBanner(r.success ? { type: 'ok', text: `Issued V${r.version} (${r.newToken})` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
+            onAddLecturer={async (sId, name, dId, pPin) => { const r = await registerLecturerAccount(pin, sId, name, dId, pPin); setBanner(r.success ? { type: 'ok', text: `Lecturer ${sId} PIN saved!` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
           />
         )}
       </div>

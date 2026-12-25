@@ -21,6 +21,7 @@ export async function fetchAdminDashboardData(pin: string) {
     { data: students },
     { data: batches },
     { data: revokedTokens },
+    { data: lecturers },
   ] = await Promise.all([
     supabase.from('faculties').select('*').order('name'),
     supabase.from('departments').select('*').order('name'),
@@ -36,6 +37,10 @@ export async function fetchAdminDashboardData(pin: string) {
       .from('revoked_tokens')
       .select('*')
       .order('revoked_at', { ascending: false }),
+    supabase
+      .from('lecturers')
+      .select('*, departments(code, name)')
+      .order('created_at', { ascending: false }),
   ]);
 
   return {
@@ -45,6 +50,7 @@ export async function fetchAdminDashboardData(pin: string) {
     students: students || [],
     batches: batches || [],
     revokedTokens: revokedTokens || [],
+    lecturers: lecturers || [],
   };
 }
 
@@ -76,7 +82,6 @@ export async function approveClassRepBatch(input: ApproveBatchInput) {
 
   const supabase = getSupabaseAdmin();
 
-  // CRITICAL SAFEGUARD: Enforce 'No Photo = No Print' lock & verify matching Dept/Level
   const { data: selectedStudents, error: fetchErr } = await supabase
     .from('students')
     .select('id, admission_number, full_name, passport_url, payment_status, department_id, level')
@@ -104,7 +109,6 @@ export async function approveClassRepBatch(input: ApproveBatchInput) {
 
   const batchCode = `BATCH-${Date.now().toString().slice(-6)}`;
 
-  // 1. Create Financial Reconciliation Ledger entry
   const { data: batchRecord, error: batchErr } = await supabase
     .from('remittance_batches')
     .insert({
@@ -128,7 +132,6 @@ export async function approveClassRepBatch(input: ApproveBatchInput) {
     return { success: false, error: `Ledger error: ${batchErr?.message}` };
   }
 
-  // 2. Mark students Paid & link to batch
   const { error: updateErr } = await supabase
     .from('students')
     .update({
@@ -192,7 +195,6 @@ export async function reissueLostCard(
     return { success: false, error: 'NO PHOTO = NO PRINT LOCK: Student has no passport photo.' };
   }
 
-  // 1. Blacklist old QR token in revoked_tokens
   const { error: revokeErr } = await supabase.from('revoked_tokens').insert({
     student_id: student.id,
     admission_number: student.admission_number,
@@ -205,7 +207,6 @@ export async function reissueLostCard(
     return { success: false, error: `Revocation failed: ${revokeErr.message}` };
   }
 
-  // 2. Sign a brand-new cryptographic QR token (incorporating card version)
   const nextVersion = (student.card_version || 1) + 1;
   const secret = process.env.QR_HMAC_SECRET || 'fallback-secret';
   const hmac = crypto
@@ -217,7 +218,6 @@ export async function reissueLostCard(
 
   const newQrToken = `UDUS-${student.admission_number}-${hmac}`;
 
-  // 3. Update student with new QR token, increment version, and queue for printing
   const { error: updateErr } = await supabase
     .from('students')
     .update({
@@ -239,4 +239,39 @@ export async function reissueLostCard(
     newToken: newQrToken,
     version: nextVersion,
   };
+}
+
+export async function registerLecturerAccount(
+  pin: string,
+  staffId: string,
+  fullName: string,
+  departmentId: string,
+  personalPin: string
+) {
+  if (!(await verifyAdminPin(pin))) {
+    return { success: false, error: 'Unauthorized Admin PIN.' };
+  }
+
+  const cleanStaff = staffId.trim().toUpperCase();
+  const cleanName = fullName.trim().toUpperCase();
+  const cleanPin = personalPin.trim();
+
+  if (!cleanStaff || !cleanName || !/^\d{6}$/.test(cleanPin)) {
+    return { success: false, error: 'Staff ID, Full Name, and a 6-digit PIN are required.' };
+  }
+
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from('lecturers').upsert(
+    {
+      staff_id: cleanStaff,
+      full_name: cleanName,
+      department_id: departmentId || null,
+      personal_pin: cleanPin,
+      is_active: true,
+    },
+    { onConflict: 'staff_id' }
+  );
+
+  if (error) return { success: false, error: error.message };
+  return { success: true };
 }

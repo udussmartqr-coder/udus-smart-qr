@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { Printer } from 'lucide-react';
 
 interface Props {
-  activeTab: 'print' | 'ledger' | 'reissue';
+  activeTab: 'print' | 'ledger' | 'reissue' | 'lecturers';
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   data: any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -15,14 +15,49 @@ interface Props {
   loading: boolean;
   onStatusChange: (ids: string[], next: 'Printed & Bundled' | 'Handed to Class Rep') => void;
   onReissue: (adm: string, fee: number) => void;
+  onAddLecturer: (staffId: string, fullName: string, deptId: string, personalPin: string) => void;
 }
 
 export function PrintAndReissueTabs({
-  activeTab, data, paidFiltered, filterDept, filterLevel, pin, loading, onStatusChange, onReissue,
+  activeTab, data, paidFiltered, filterDept, filterLevel, pin, loading, onStatusChange, onReissue, onAddLecturer,
 }: Props) {
   const [reissueAdm, setReissueAdm] = useState('');
   const [reissueFee, setReissueFee] = useState('0');
+  const [staffId, setStaffId] = useState('');
+  const [lecName, setLecName] = useState('');
+  const [lecDept, setLecDept] = useState(filterDept);
+  const [lecPin, setLecPin] = useState('');
 
+  if (activeTab === 'lecturers') {
+    return (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <form onSubmit={(e) => { e.preventDefault(); onAddLecturer(staffId, lecName, lecDept || filterDept, lecPin); setStaffId(''); setLecName(''); setLecPin(''); }} className="bg-white p-5 rounded-xl border space-y-3">
+          <h2 className="font-bold text-slate-900">Issue Lecturer Staff ID &amp; Personal PIN</h2>
+          <p className="text-xs text-slate-500">Co-lecturers teaching the same course each receive their own PIN and automatically share course attendance totals.</p>
+          <input type="text" required placeholder="Staff ID (e.g. UDUS-LEC-02)" value={staffId} onChange={(e) => setStaffId(e.target.value.toUpperCase())} className="w-full px-3 py-2 border rounded-lg font-mono text-sm uppercase text-slate-900" />
+          <input type="text" required placeholder="Lecturer Full Name (e.g. DR. MUSA BELLO)" value={lecName} onChange={(e) => setLecName(e.target.value.toUpperCase())} className="w-full px-3 py-2 border rounded-lg text-sm uppercase text-slate-900" />
+          <select value={lecDept || filterDept} onChange={(e) => setLecDept(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm text-slate-900">
+            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+            {data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
+          </select>
+          <input type="text" required maxLength={6} pattern="\d{6}" placeholder="6-Digit Personal PIN (e.g. 445566)" value={lecPin} onChange={(e) => setLecPin(e.target.value)} className="w-full px-3 py-2 border rounded-lg font-mono text-sm text-slate-900" />
+          <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold text-sm">Save / Update Lecturer PIN</button>
+        </form>
+        <div className="bg-white p-5 rounded-xl border space-y-2">
+          <h3 className="font-bold text-slate-900">Authorized Lecturers ({data?.lecturers?.length || 0})</h3>
+          <div className="divide-y max-h-72 overflow-y-auto text-xs">
+            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+            {(data?.lecturers || []).map((l: any) => (
+              <div key={l.id} className="py-2 flex justify-between items-center">
+                <div><p className="font-bold text-slate-900">{l.full_name}</p><p className="font-mono text-slate-500">{l.staff_id} • {l.departments?.code || 'UDUS'}</p></div>
+                <span className="font-mono bg-slate-100 px-2 py-1 rounded text-slate-700 font-bold">PIN: {l.personal_pin}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (activeTab === 'print') {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const unprintedIds = paidFiltered.filter((s: any) => s.print_status === 'Unprinted').map((s: any) => s.id);
@@ -30,35 +65,25 @@ export function PrintAndReissueTabs({
     const bundledIds = paidFiltered.filter((s: any) => s.print_status === 'Printed & Bundled').map((s: any) => s.id);
 
     return (
-      <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
+      <div className="bg-white p-5 rounded-xl border space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-bold text-slate-900">Verified Paid Print Queue ({paidFiltered.length})</h2>
-            <p className="text-xs text-slate-500">Grouped strictly by selected Department &amp; Level (8–10 cards per A4 page)</p>
-          </div>
+          <div><h2 className="font-bold text-slate-900">Verified Paid Print Queue ({paidFiltered.length})</h2></div>
           <div className="flex flex-wrap gap-2">
-            <a href={`/admin/print?dept=${filterDept}&level=${filterLevel}&pin=${encodeURIComponent(pin)}`} target="_blank" rel="noreferrer" className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1.5">
+            <a href={`/admin/print?dept=${filterDept}&level=${filterLevel}&pin=${encodeURIComponent(pin)}`} target="_blank" rel="noreferrer" className="px-4 py-2 rounded-lg bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5">
               <Printer className="w-4 h-4" /> Open A4 Print Sheet
             </a>
-            <button type="button" onClick={() => onStatusChange(unprintedIds, 'Printed & Bundled')} className="px-3 py-2 rounded-lg bg-amber-600 text-white text-xs font-bold">
-              Mark Printed &amp; Bundled
-            </button>
-            <button type="button" onClick={() => onStatusChange(bundledIds, 'Handed to Class Rep')} className="px-3 py-2 rounded-lg bg-slate-800 text-white text-xs font-bold">
-              Mark Handed to Rep
-            </button>
+            <button type="button" onClick={() => onStatusChange(unprintedIds, 'Printed & Bundled')} className="px-3 py-2 rounded-lg bg-amber-600 text-white text-xs font-bold">Mark Printed &amp; Bundled</button>
+            <button type="button" onClick={() => onStatusChange(bundledIds, 'Handed to Class Rep')} className="px-3 py-2 rounded-lg bg-slate-800 text-white text-xs font-bold">Mark Handed to Rep</button>
           </div>
         </div>
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y">
           {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
           {paidFiltered.map((s: any) => (
-            <div key={s.id} className="py-2.5 flex items-center justify-between text-sm">
+            <div key={s.id} className="py-2 flex items-center justify-between text-sm">
               <div className="flex items-center gap-3">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={s.passport_url} alt="" className="w-8 h-9 object-cover rounded border" />
-                <div>
-                  <p className="font-semibold text-slate-900">{s.full_name} <span className="text-xs text-slate-400">(v{s.card_version})</span></p>
-                  <p className="text-xs font-mono text-slate-500">{s.admission_number} • {s.qr_token}</p>
-                </div>
+                <div><p className="font-semibold text-slate-900">{s.full_name} (v{s.card_version})</p><p className="text-xs font-mono text-slate-500">{s.admission_number}</p></div>
               </div>
               <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-800">{s.print_status}</span>
             </div>
@@ -70,29 +95,14 @@ export function PrintAndReissueTabs({
 
   if (activeTab === 'ledger') {
     return (
-      <div className="bg-white p-5 rounded-xl border border-slate-200 overflow-x-auto">
-        <h2 className="font-bold text-slate-900 mb-4">Batch Financial Reconciliation Ledger</h2>
+      <div className="bg-white p-5 rounded-xl border overflow-x-auto">
+        <h2 className="font-bold text-slate-900 mb-3">Batch Financial Reconciliation Ledger</h2>
         <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 text-slate-600 uppercase border-b">
-            <tr>
-              <th className="p-2.5">Batch ID</th><th className="p-2.5">Class Rep</th><th className="p-2.5">Dept/Lvl</th>
-              <th className="p-2.5">Cards</th><th className="p-2.5">Gross</th><th className="p-2.5">Rep Cut</th>
-              <th className="p-2.5">SUG Cut</th><th className="p-2.5">Net Remitted</th>
-            </tr>
-          </thead>
+          <thead className="bg-slate-50 border-b"><tr><th className="p-2">Batch</th><th className="p-2">Class Rep</th><th className="p-2">Dept</th><th className="p-2">Cards</th><th className="p-2">Net Remitted</th></tr></thead>
           <tbody className="divide-y">
             {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {data?.batches.map((b: any) => (
-              <tr key={b.id}>
-                <td className="p-2.5 font-mono font-bold">{b.batch_code}</td>
-                <td className="p-2.5">{b.class_rep_name}</td>
-                <td className="p-2.5">{b.departments?.code} • {b.level}L</td>
-                <td className="p-2.5 font-bold">{b.student_count}</td>
-                <td className="p-2.5">₦{Number(b.gross_amount_ngn).toLocaleString()}</td>
-                <td className="p-2.5">₦{Number(b.rep_commission_ngn).toLocaleString()}</td>
-                <td className="p-2.5">₦{Number(b.sug_commission_ngn).toLocaleString()}</td>
-                <td className="p-2.5 font-bold text-emerald-700">₦{Number(b.net_remitted_ngn).toLocaleString()}</td>
-              </tr>
+              <tr key={b.id}><td className="p-2 font-mono font-bold">{b.batch_code}</td><td className="p-2">{b.class_rep_name}</td><td className="p-2">{b.departments?.code} • {b.level}L</td><td className="p-2 font-bold">{b.student_count}</td><td className="p-2 font-bold text-emerald-700">₦{Number(b.net_remitted_ngn).toLocaleString()}</td></tr>
             ))}
           </tbody>
         </table>
@@ -102,20 +112,17 @@ export function PrintAndReissueTabs({
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-      <form onSubmit={(e) => { e.preventDefault(); onReissue(reissueAdm, Number(reissueFee) || 0); setReissueAdm(''); }} className="bg-white p-5 rounded-xl border border-slate-200 space-y-4">
+      <form onSubmit={(e) => { e.preventDefault(); onReissue(reissueAdm, Number(reissueFee) || 0); setReissueAdm(''); }} className="bg-white p-5 rounded-xl border space-y-3">
         <h2 className="font-bold text-slate-900">Lost / Damaged Card Replacement</h2>
-        <input type="text" required placeholder="Admission Number (e.g. 2512106084)" value={reissueAdm} onChange={(e) => setReissueAdm(e.target.value.toUpperCase())} className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl font-mono text-sm uppercase text-slate-900" />
-        <input type="number" min="0" placeholder="Replacement Fee (₦)" value={reissueFee} onChange={(e) => setReissueFee(e.target.value)} className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm text-slate-900" />
-        <button type="submit" disabled={loading} className="w-full py-3 rounded-xl bg-red-700 text-white font-bold text-sm">Revoke Old QR &amp; Reissue Card</button>
+        <input type="text" required placeholder="Admission Number" value={reissueAdm} onChange={(e) => setReissueAdm(e.target.value.toUpperCase())} className="w-full px-3 py-2 border rounded-xl font-mono text-sm uppercase text-slate-900" />
+        <input type="number" min="0" placeholder="Replacement Fee (₦)" value={reissueFee} onChange={(e) => setReissueFee(e.target.value)} className="w-full px-3 py-2 border rounded-xl text-sm text-slate-900" />
+        <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-red-700 text-white font-bold text-sm">Revoke Old QR &amp; Reissue</button>
       </form>
-      <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-2">
+      <div className="bg-white p-5 rounded-xl border space-y-2">
         <h3 className="font-bold text-slate-900">Blacklisted QR Tokens ({data?.revokedTokens.length || 0})</h3>
         {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
         {data?.revokedTokens.map((r: any) => (
-          <div key={r.id} className="py-1.5 border-b text-xs">
-            <p className="font-mono font-bold text-red-700">{r.revoked_qr_token}</p>
-            <p className="text-slate-500">Adm: {r.admission_number} • Fee: ₦{Number(r.replacement_fee_ngn).toLocaleString()}</p>
-          </div>
+          <div key={r.id} className="py-1.5 border-b text-xs"><p className="font-mono font-bold text-red-700">{r.revoked_qr_token}</p><p className="text-slate-500">Adm: {r.admission_number}</p></div>
         ))}
       </div>
     </div>

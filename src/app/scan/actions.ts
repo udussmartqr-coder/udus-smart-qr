@@ -41,25 +41,41 @@ export async function downloadOfflineRoster() {
 export async function createLectureSession(input: {
   courseCode: string;
   courseTitle: string;
-  lecturerName: string;
+  staffId: string;
+  personalPin: string;
 }) {
-  const courseCode = input.courseCode.trim().toUpperCase();
+  const courseCode = input.courseCode.trim().toUpperCase().replace(/\s+/g, '');
   const courseTitle = input.courseTitle.trim() || courseCode;
-  const lecturerName = input.lecturerName.trim().toUpperCase();
+  const staffId = input.staffId.trim().toUpperCase();
+  const personalPin = input.personalPin.trim();
 
-  if (!courseCode || !lecturerName) {
-    return { success: false as const, error: 'Course Code and Lecturer Name are required.' };
+  if (!courseCode || !staffId || !personalPin) {
+    return { success: false as const, error: 'Course Code, Staff ID, and Personal PIN are required.' };
+  }
+
+  const supabase = getSupabaseAdmin();
+
+  const { data: lecturer } = await supabase
+    .from('lecturers')
+    .select('id, full_name, is_active')
+    .eq('staff_id', staffId)
+    .eq('personal_pin', personalPin)
+    .eq('is_active', true)
+    .maybeSingle();
+
+  if (!lecturer) {
+    return { success: false as const, error: 'Invalid Lecturer Staff ID or Personal PIN.' };
   }
 
   const sessionPin = String(crypto.randomInt(100000, 999999));
-  const supabase = getSupabaseAdmin();
 
   const { data, error } = await supabase
     .from('lecture_sessions')
     .insert({
       course_code: courseCode,
       course_title: courseTitle,
-      lecturer_name: lecturerName,
+      lecturer_id: lecturer.id,
+      lecturer_name: lecturer.full_name,
       session_pin: sessionPin,
       is_active: true,
     })

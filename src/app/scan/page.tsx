@@ -28,7 +28,8 @@ export default function ScannerPage() {
   const [session, setSession] = useState<ActiveSession | null>(null);
   const [courseCode, setCourseCode] = useState('');
   const [courseTitle, setCourseTitle] = useState('');
-  const [lecturerName, setLecturerName] = useState('');
+  const [staffId, setStaffId] = useState('');
+  const [personalPin, setPersonalPin] = useState('');
   const [joinPin, setJoinPin] = useState('');
 
   const refreshCounts = useCallback(async (activeSessId?: string) => {
@@ -73,7 +74,8 @@ export default function ScannerPage() {
   async function handleStartSession(e: React.FormEvent) {
     e.preventDefault();
     setSyncing(true);
-    const res = await createLectureSession({ courseCode, courseTitle, lecturerName });
+    setMsg(null);
+    const res = await createLectureSession({ courseCode, courseTitle, staffId, personalPin });
     if (!res.success) setMsg(res.error);
     else { setSession(res.session); await refreshCounts(res.session.id); }
     setSyncing(false);
@@ -82,6 +84,7 @@ export default function ScannerPage() {
   async function handleJoinSession(e: React.FormEvent) {
     e.preventDefault();
     setSyncing(true);
+    setMsg(null);
     const res = await joinSessionWithPin(joinPin);
     if (!res.success) setMsg(res.error);
     else { setSession(res.session); await refreshCounts(res.session.id); }
@@ -147,14 +150,15 @@ export default function ScannerPage() {
             </div>
             {role === 'Lecturer' ? (
               <form onSubmit={handleStartSession} className="space-y-3">
-                <input type="text" required placeholder="Course Code (e.g. GST 101)" value={courseCode} onChange={(e) => setCourseCode(e.target.value.toUpperCase())} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm uppercase" />
+                <input type="text" required placeholder="Course Code (e.g. GST102)" value={courseCode} onChange={(e) => setCourseCode(e.target.value.toUpperCase())} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm uppercase" />
                 <input type="text" placeholder="Course Title (Optional)" value={courseTitle} onChange={(e) => setCourseTitle(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm" />
-                <input type="text" required placeholder="Lecturer Full Name" value={lecturerName} onChange={(e) => setLecturerName(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm" />
-                <button type="submit" disabled={syncing} className="w-full py-3 rounded-xl bg-emerald-600 font-bold text-sm">Open Session &amp; Generate PIN</button>
+                <input type="text" required placeholder="Lecturer Staff ID (e.g. UDUS-LEC-01)" value={staffId} onChange={(e) => setStaffId(e.target.value.toUpperCase())} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono uppercase" />
+                <input type="password" required maxLength={6} placeholder="Personal 6-Digit PIN" value={personalPin} onChange={(e) => setPersonalPin(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono" />
+                <button type="submit" disabled={syncing} className="w-full py-3 rounded-xl bg-emerald-600 font-bold text-sm">Authenticate &amp; Open Session PIN</button>
               </form>
             ) : (
               <form onSubmit={handleJoinSession} className="space-y-3">
-                <p className="text-xs text-slate-400">Enter the 6-digit Session PIN shared by the Lecturer:</p>
+                <p className="text-xs text-slate-400">Enter the 6-digit Class Session PIN shared by the Lecturer:</p>
                 <input type="text" required maxLength={6} placeholder="000000" value={joinPin} onChange={(e) => setJoinPin(e.target.value)} className="w-full text-center text-2xl font-mono tracking-widest py-3 rounded-xl bg-slate-950 border border-slate-700" />
                 <button type="submit" disabled={syncing} className="w-full py-3 rounded-xl bg-emerald-600 font-bold text-sm">Unlock Course Rep Scanner</button>
               </form>
@@ -164,8 +168,8 @@ export default function ScannerPage() {
           <div className="space-y-4">
             <div className="bg-slate-900 border border-slate-800 rounded-xl p-3.5 flex items-center justify-between text-xs">
               <div>
-                <p className="font-bold text-emerald-400">{session.course_code} • {role}</p>
-                <p className="text-slate-400">Session PIN: <span className="font-mono font-bold text-white">{session.session_pin}</span> • Device: {deviceId}</p>
+                <p className="font-bold text-emerald-400">{session.course_code} • {session.lecturer_name}</p>
+                <p className="text-slate-400">Class PIN: <span className="font-mono font-bold text-white">{session.session_pin}</span> • Role: {role}</p>
               </div>
               <div className="text-right">
                 <p className="text-xl font-extrabold text-white">{sessionCount}</p>
