@@ -2,6 +2,8 @@
 
 import { getSupabaseAdmin } from '@/lib/supabase';
 
+const FLW_BASE = ['https:/', 'https://flutterwave.com', 'v3'].join('/');
+
 export async function initializeStudentFlutterwavePayment(admissionNumber: string, redirectUrl: string) {
   try {
     const cleanAdm = (admissionNumber || '').trim().toUpperCase();
@@ -29,11 +31,9 @@ export async function initializeStudentFlutterwavePayment(admissionNumber: strin
       .eq('department_id', student.department_id);
 
     const subaccounts: { id: string; transaction_split_ratio: number }[] = [];
-
     if (pricing?.flw_sug_subaccount && sugPct > 0) {
       subaccounts.push({ id: pricing.flw_sug_subaccount, transaction_split_ratio: sugPct });
     }
-
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (assocLinks || []).forEach((link: any, idx: number) => {
       const a = link.associations;
@@ -45,37 +45,30 @@ export async function initializeStudentFlutterwavePayment(admissionNumber: strin
 
     const usedPct = subaccounts.reduce((s, x) => s + x.transaction_split_ratio, 0);
     const txRef = `UDUS-FLW-${cleanAdm}-${Date.now()}`;
+
     const payload: Record<string, unknown> = {
       tx_ref: txRef,
       amount,
       currency: 'NGN',
       redirect_url: redirectUrl,
-      customer: {
-        email: `${cleanAdm.toLowerCase()}@udusok.edu.ng`,
-        name: student.full_name,
-      },
+      customer: { email: `${cleanAdm.toLowerCase()}@udusok.edu.ng`, name: student.full_name },
       customizations: {
         title: 'UDUS Smart QR ID & Attendance',
         description: student.is_returning ? 'Returning Student Session Activation' : 'New Smart QR ID Card Issuance',
       },
     };
+    if (subaccounts.length > 0 && usedPct < 100) payload.subaccounts = subaccounts;
 
-    if (subaccounts.length > 0 && usedPct < 100) {
-      payload.subaccounts = subaccounts;
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-
-    const res = await fetch('https://flutterwave.com', {
+    const res = await fetch(`${FLW_BASE}/payments`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${secretKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
-      signal: controller.signal,
     });
-    clearTimeout(timer);
 
-    const json = await res.json();
+    const rawText = await res.text();
+    let json;
+    try { json = JSON.parse(rawText); } catch { return { success: false as const, error: `Gateway error (${res.status}): Invalid response` }; }
+
     if (json.status !== 'success' || !json.data?.link) {
       return { success: false as const, error: json.message || 'Could not initialize Flutterwave checkout.' };
     }
@@ -83,7 +76,7 @@ export async function initializeStudentFlutterwavePayment(admissionNumber: strin
     await supabase.from('students').update({ online_tx_ref: txRef }).eq('id', student.id);
     return { success: true as const, paymentLink: json.data.link as string, amount };
   } catch (err) {
-    return { success: false as const, error: err instanceof Error ? err.message : 'Flutterwave connection timed out.' };
+    return { success: false as const, error: err instanceof Error ? err.message : 'Flutterwave connection error.' };
   }
 }
 
@@ -92,7 +85,7 @@ export async function verifyFlutterwaveTransaction(transactionId: string, txRef:
     const secretKey = process.env.FLW_SECRET_KEY;
     if (!secretKey) return { success: false as const, error: 'Gateway key missing.' };
 
-    const res = await fetch(`https://flutterwave.com{encodeURIComponent(transactionId)}/verify`, {
+    const res = await fetch(`${FLW_BASE}/transactions/${encodeURIComponent(transactionId)}/verify`, {
       headers: { Authorization: `Bearer ${secretKey}` },
     });
     const json = await res.json();
@@ -105,13 +98,10 @@ export async function verifyFlutterwaveTransaction(transactionId: string, txRef:
     const { data: student } = await supabase.from('students').select('*').eq('online_tx_ref', txRef).maybeSingle();
     if (!student) return { success: false as const, error: 'Matching student record not found.' };
 
-    await supabase
-      .from('students')
-      .update({
-        payment_status: 'Paid',
-        print_status: student.is_returning ? 'Handed to Class Rep' : 'Unprinted',
-      })
-      .eq('id', student.id);
+    await supabase.from('students').update({
+      payment_status: 'Paid',
+      print_status: student.is_returning ? 'Handed to Class Rep' : 'Unprinted',
+    }).eq('id', student.id);
 
     return { success: true as const, studentName: student.full_name, admissionNumber: student.admission_number, isReturning: student.is_returning };
   } catch (err) {
