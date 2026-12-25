@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { createClient } from '@supabase/supabase-js';
 import { registerStudent } from './actions';
-import { initializeStudentFlutterwavePayment, verifyFlutterwaveTransaction } from './paymentActions';
-import { CheckCircle2, CreditCard, Loader2, Upload, UserCheck } from 'lucide-react';
+import { CheckCircle2, Loader2, Search, Upload, UserCheck } from 'lucide-react';
 
 const supabaseClient = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL || '',
@@ -39,13 +39,10 @@ export default function RegisterPage() {
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [compressedFile, setCompressedFile] = useState<File | null>(null);
 
-  const [renewAdm, setRenewAdm] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [payingOnline, setPayingOnline] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [result, setResult] = useState<any>(null);
-  const [verifiedBanner, setVerifiedBanner] = useState<string | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -55,35 +52,8 @@ export default function RegisterPage() {
       setFaculties(fRes.data || []);
       setDepartments(dRes.data || []);
     });
-
-    const params = new URLSearchParams(window.location.search);
-    const status = params.get('status');
-    const txId = params.get('transaction_id');
-    const txRef = params.get('tx_ref');
-    if (status === 'successful' && txId && txRef) {
-      verifyFlutterwaveTransaction(txId, txRef).then((res) => {
-        if (res.success) {
-          setVerifiedBanner(`Payment Confirmed for ${res.studentName} (${res.admissionNumber})! Your QR ID is now ACTIVE.`);
-          window.history.replaceState({}, '', '/register');
-        } else {
-          setError(res.error || 'Payment verification failed.');
-        }
-      });
-    }
   }, []);
 
-  async function handleStartOnlinePay(admNo: string) {
-    setError(null);
-    setPayingOnline(true);
-    const redirectUrl = `${window.location.origin}/register`;
-    const res = await initializeStudentFlutterwavePayment(admNo, redirectUrl);
-    if (!res.success) {
-      setError(res.error || 'Could not start payment.');
-      setPayingOnline(false);
-      return;
-    }
-    window.location.href = res.paymentLink;
-  }
   async function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
     setError(null);
     const file = e.target.files?.[0];
@@ -131,23 +101,17 @@ export default function RegisterPage() {
       <main className="min-h-screen bg-slate-50 py-10 px-4">
         <div className="max-w-md mx-auto bg-white rounded-2xl shadow-md border border-emerald-200 p-6 text-center space-y-4">
           <CheckCircle2 className="w-12 h-12 text-emerald-700 mx-auto" />
-          <h1 className="text-xl font-bold text-slate-900">Registration Recorded</h1>
+          <h1 className="text-xl font-bold text-slate-900">Enrollment Complete</h1>
           <p className="text-xs font-bold text-slate-700">{regName} • {regAdm}</p>
-          {error && <p className="text-xs text-red-600 bg-red-50 p-2.5 rounded-lg font-medium">{error}</p>}
-
-          <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-4 space-y-2">
-            <p className="text-xs font-bold text-emerald-900">Option 1: Pay Online Now (Instant Activation)</p>
-            <button type="button" disabled={payingOnline} onClick={() => handleStartOnlinePay(regAdm)} className="w-full py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm flex items-center justify-center gap-2">
-              <CreditCard className="w-4 h-4" /> {payingOnline ? 'Connecting to Flutterwave...' : 'Pay Online via Flutterwave'}
-            </button>
+          <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-4">
+            <p className="text-xs uppercase tracking-wider text-emerald-800 font-semibold">Class Rep Payment Reference Code</p>
+            <p className="text-3xl font-mono font-extrabold text-emerald-950 tracking-widest mt-1">{regRef}</p>
+            <p className="text-[11px] text-slate-600 mt-1.5">Present your Admission Number and Reference Code to your Class Rep to complete payment and activate your Smart QR ID card.</p>
           </div>
-
-          <div className="bg-slate-50 border rounded-xl p-4">
-            <p className="text-xs uppercase tracking-wider text-slate-500 font-semibold">Option 2: Pay via Class Rep (Ref Code)</p>
-            <p className="text-3xl font-mono font-extrabold text-slate-900 tracking-widest mt-1">{regRef}</p>
-            <p className="text-[11px] text-slate-500 mt-1">Give your Admission Number &amp; Ref Code to your Class Rep for batch remittance.</p>
+          <div className="flex gap-2">
+            <Link href="/status" className="flex-1 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-bold">Check Card Status</Link>
+            <button type="button" onClick={() => { setResult(null); setAdmissionNumber(''); setFullName(''); setPhotoPreview(null); setCompressedFile(null); }} className="flex-1 py-2.5 rounded-xl bg-slate-800 text-white text-xs font-semibold">Register Another</button>
           </div>
-          <button type="button" onClick={() => { setResult(null); setError(null); setAdmissionNumber(''); setFullName(''); setPhotoPreview(null); setCompressedFile(null); }} className="w-full py-2.5 rounded-xl bg-slate-800 text-white text-xs font-semibold">Register Another Student</button>
         </div>
       </main>
     );
@@ -155,22 +119,20 @@ export default function RegisterPage() {
 
   return (
     <main className="min-h-screen bg-slate-50 py-8 px-4">
-      <div className="max-w-lg mx-auto space-y-5">
-        {verifiedBanner && <div className="p-4 rounded-xl bg-emerald-100 border border-emerald-400 text-emerald-950 text-sm font-bold text-center">{verifiedBanner}</div>}
-        {error && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium">{error}</div>}
-
-        <div className="bg-white rounded-2xl shadow-sm border p-5 space-y-3">
-          <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5"><CreditCard className="w-4 h-4 text-emerald-700" /> Already Registered? Pay Online / Renew Session</h2>
-          <div className="flex gap-2">
-            <input type="text" placeholder="Enter Admission Number (e.g. 2210204015)" value={renewAdm} onChange={(e) => setRenewAdm(e.target.value.toUpperCase())} className="flex-1 px-3 py-2 border rounded-xl font-mono text-xs uppercase bg-white text-slate-900" />
-            <button type="button" disabled={payingOnline || !renewAdm.trim()} onClick={() => handleStartOnlinePay(renewAdm)} className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold shrink-0">
-              {payingOnline ? 'Loading...' : 'Pay Now'}
-            </button>
+      <div className="max-w-lg mx-auto space-y-4">
+        <div className="bg-white rounded-2xl shadow-sm border p-4 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold text-slate-900">Already Registered or Renewing?</p>
+            <p className="text-[11px] text-slate-500">Check payment approval, card print status &amp; 75% attendance</p>
           </div>
+          <Link href="/status" className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5 shrink-0">
+            <Search className="w-3.5 h-3.5" /> Check Status
+          </Link>
         </div>
 
         <div className="bg-white rounded-2xl shadow-sm border p-6 space-y-4">
-          <div className="border-b pb-3"><h1 className="text-lg font-bold text-slate-900">New Student QR ID Enrollment</h1><p className="text-xs text-slate-500">Usmanu Danfodiyo University, Sokoto</p></div>
+          <div className="border-b pb-3"><h1 className="text-lg font-bold text-slate-900">Student Smart QR ID Enrollment</h1><p className="text-xs text-slate-500">Usmanu Danfodiyo University, Sokoto</p></div>
+          {error && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium">{error}</div>}
           <form onSubmit={handleSubmit} className="space-y-4">
             <input type="text" required placeholder="Admission Number (e.g. 2210204015)" value={admissionNumber} onChange={(e) => setAdmissionNumber(e.target.value.toUpperCase())} className="w-full px-3.5 py-2.5 border rounded-xl text-sm font-mono uppercase bg-white text-slate-900" />
             <input type="text" required placeholder="Full Name (Surname First)" value={fullName} onChange={(e) => setFullName(e.target.value.toUpperCase())} className="w-full px-3.5 py-2.5 border rounded-xl text-sm uppercase bg-white text-slate-900" />
