@@ -31,7 +31,6 @@ export default async function PrintSheetPage({ searchParams }: PrintPageProps) {
       .eq('department_id', deptId)
       .eq('level', level)
       .eq('payment_status', 'Paid')
-      .eq('print_status', 'Unprinted')
       .not('passport_url', 'is', null)
       .order('admission_number', { ascending: true }),
   ]);
@@ -87,7 +86,7 @@ export default async function PrintSheetPage({ searchParams }: PrintPageProps) {
 
       {pages.length === 0 ? (
         <div className="max-w-md mx-auto bg-white p-8 rounded-xl text-center text-slate-600 text-sm">
-          No Paid &amp; Unprinted students found for {dept?.name} ({level} Level).
+          No Paid students found for {dept?.name} ({level} Level).
         </div>
       ) : (
         pages.map((pageCards, pageIdx) => (
