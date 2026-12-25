@@ -19,6 +19,7 @@ interface Props {
   onDeleteLecturer: (id: string, name: string) => void;
   onSavePricing: (cardFee: number, renewalFee: number, reissueFee: number, sugPct: number, repPct: number, assocId: string, assocPct: number) => void;
   onSaveRolePins: (sugPin: string, examPin: string, assocId: string, assocPin: string) => void;
+  onSaveSubaccounts: (sugSub: string, assocId: string, assocSub: string) => void;
   onNewSession: (nextSession: string) => void;
   onRotateTenure: (nextTenure: string) => void;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -28,7 +29,7 @@ interface Props {
 export function PrintAndReissueTabs({
   activeTab, data, paidFiltered, filterDept, filterLevel, pin, loading,
   onStatusChange, onReissue, onAddLecturer, onDeleteLecturer, onSavePricing,
-  onSaveRolePins, onNewSession, onRotateTenure, onSendPayout,
+  onSaveRolePins, onSaveSubaccounts, onNewSession, onRotateTenure, onSendPayout,
 }: Props) {
   const [printIds, setPrintIds] = useState<string[]>([]);
   const [reissueAdm, setReissueAdm] = useState('');
@@ -45,6 +46,9 @@ export function PrintAndReissueTabs({
   const [repPct, setRepPct] = useState(String(data?.pricing?.class_rep_percentage ?? 5));
   const [targetAssoc, setTargetAssoc] = useState(defaultAssoc?.id || '');
   const [assocPct, setAssocPct] = useState(String(defaultAssoc?.percentage ?? 15));
+
+  const [sugSub, setSugSub] = useState(String(data?.pricing?.flw_sug_subaccount || ''));
+  const [assocSub, setAssocSub] = useState(String(defaultAssoc?.flw_subaccount_id || ''));
 
   const [sugPin, setSugPin] = useState(String(data?.pricing?.sug_pin ?? '556677'));
   const [examPin, setExamPin] = useState(String(data?.pricing?.exam_officer_pin ?? '224678'));
@@ -151,6 +155,16 @@ export function PrintAndReissueTabs({
             </form>
           </div>
         </div>
+
+        <form onSubmit={(e) => { e.preventDefault(); onSaveSubaccounts(sugSub, targetAssoc || defaultAssoc?.id, assocSub); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
+          <h2 className="font-bold text-sm text-slate-900">Flutterwave Auto-Split Subaccounts (RS_...)</h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+            <div><label className="font-bold text-slate-700">SUG Subaccount ID</label><input type="text" placeholder="RS_..." value={sugSub} onChange={(e) => setSugSub(e.target.value)} className="w-full mt-1 p-2 border rounded font-mono bg-white text-slate-900" /></div>
+            <div><label className="font-bold text-slate-700">Association</label><select value={targetAssoc || defaultAssoc?.id || ''} onChange={(e) => { setTargetAssoc(e.target.value); const a = data?.associations?.find((x: { id: string }) => x.id === e.target.value); setAssocSub(a?.flw_subaccount_id || ''); }} className="w-full mt-1 p-2 border rounded bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{(data?.associations || []).map((a: any) => <option key={a.id} value={a.id} className="bg-white text-slate-900">{a.code} ({a.flw_subaccount_id || 'Not Set'})</option>)}</select></div>
+            <div><label className="font-bold text-slate-700">Chapter Subaccount ID</label><input type="text" placeholder="RS_..." value={assocSub} onChange={(e) => setAssocSub(e.target.value)} className="w-full mt-1 p-2 border rounded font-mono bg-white text-slate-900" /></div>
+          </div>
+          <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-800 text-white font-bold">Save Flutterwave Split Subaccounts</button>
+        </form>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <form onSubmit={(e) => { e.preventDefault(); onSavePricing(Number(cardFee), Number(renewalFee), Number(reissueFee), Number(sugPct), Number(repPct), targetAssoc || defaultAssoc?.id, Number(assocPct)); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
             <h2 className="font-bold text-sm text-slate-900">Negotiated Fees &amp; Percentage Splits (Editable Anytime)</h2>
@@ -164,7 +178,7 @@ export function PrintAndReissueTabs({
               <div><label className="font-bold text-slate-700">Class Rep % (Via Assoc.)</label><input type="number" step="0.1" required value={repPct} onChange={(e) => setRepPct(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
             </div>
             <div className="grid grid-cols-3 gap-2 pt-2 border-t">
-              <div className="col-span-2"><label className="font-bold text-slate-700">Association Chapter</label><select value={targetAssoc || defaultAssoc?.id || ''} onChange={(e) => { setTargetAssoc(e.target.value); const a = data?.associations?.find((x: { id: string }) => x.id === e.target.value); if (a) setAssocPct(String(a.percentage)); }} className="w-full mt-1 p-2 border rounded bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{(data?.associations || []).map((a: any) => <option key={a.id} value={a.id} className="bg-white text-slate-900">{a.code} — {a.name} ({a.percentage}%)</option>)}</select></div>
+              <div className="col-span-2"><label className="font-bold text-slate-700">Association Chapter</label><select value={targetAssoc || defaultAssoc?.id || ''} onChange={(e) => { setTargetAssoc(e.target.value); const a = data?.associations?.find((x: { id: string }) => x.id === e.target.value); if (a) { setAssocPct(String(a.percentage)); setAssocSub(a.flw_subaccount_id || ''); } }} className="w-full mt-1 p-2 border rounded bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{(data?.associations || []).map((a: any) => <option key={a.id} value={a.id} className="bg-white text-slate-900">{a.code} — {a.name} ({a.percentage}%)</option>)}</select></div>
               <div><label className="font-bold text-slate-700">Chapter %</label><input type="number" step="0.1" required value={assocPct} onChange={(e) => setAssocPct(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
             </div>
             <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Update Agreed Prices &amp; Percentages</button>

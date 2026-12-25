@@ -45,7 +45,6 @@ export async function initializeStudentFlutterwavePayment(admissionNumber: strin
 
     const usedPct = subaccounts.reduce((s, x) => s + x.transaction_split_ratio, 0);
     const txRef = `UDUS-FLW-${cleanAdm}-${Date.now()}`;
-
     const payload: Record<string, unknown> = {
       tx_ref: txRef,
       amount,

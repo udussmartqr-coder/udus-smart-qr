@@ -6,7 +6,7 @@ import {
   updatePrintStatus, reissueLostCard, registerLecturerAccount,
   deleteLecturerAccount, updateStudentRecord, deleteStudentRecord,
   updateSystemPricing, createPayoutTransfer, updateRolePins,
-  startNewAcademicSession, rotateExecutiveTenurePins,
+  startNewAcademicSession, rotateExecutiveTenurePins, updateFlutterwaveSubaccounts,
 } from './actions';
 import { PrintAndReissueTabs } from './components/PrintAndReissueTabs';
 import { AdminOversightTabs } from './components/AdminOversightTabs';
@@ -143,6 +143,7 @@ export default function AdminHubPage() {
             onDeleteLecturer={async (id, name) => { const r = await deleteLecturerAccount(pin, id); setBanner(r.success ? { type: 'ok', text: `Removed ${name}` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onSavePricing={async (c, ren, rFee, sPct, repP, aId, aPct) => { const r = await updateSystemPricing(pin, c, ren, rFee, sPct, repP, aId, aPct); setBanner(r.success ? { type: 'ok', text: 'Agreed prices & percentages updated!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onSaveRolePins={async (sP, eP, aId, aP) => { const r = await updateRolePins(pin, sP, eP, aId, aP); setBanner(r.success ? { type: 'ok', text: 'Role & Chapter PINs updated!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
+            onSaveSubaccounts={async (sugSub, assocId, assocSub) => { const r = await updateFlutterwaveSubaccounts(pin, sugSub, assocId, assocSub); setBanner(r.success ? { type: 'ok', text: 'Flutterwave Subaccount IDs saved!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onNewSession={async (sess) => { const r = await startNewAcademicSession(pin, sess); setBanner(r.success ? { type: 'ok', text: `Session ${sess} started! All cards frozen until renewed.` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onRotateTenure={async (ten) => { const r = await rotateExecutiveTenurePins(pin, ten); setBanner(r.success ? { type: 'ok', text: `Tenure rotated to ${ten}! New SUG PIN: ${r.newSugPin}` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onSendPayout={async (p) => { const r = await createPayoutTransfer(pin, p); setBanner(r.success ? { type: 'ok', text: 'Transfer recorded as Pending Approval!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
