@@ -169,7 +169,7 @@ export default function AdminHubPage() {
             onSavePricing={async (c, ren, rFee, sPct, repP, aId, aPct) => { const r = await updateSystemPricing(pin, c, ren, rFee, sPct, repP, aId, aPct); setBanner(r.success ? { type: 'ok', text: 'Agreed prices & percentages updated!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onSaveRolePins={async (sP, eP, aId, aP) => { const r = await updateRolePins(pin, sP, eP, aId, aP); setBanner(r.success ? { type: 'ok', text: 'Role & Chapter PINs updated!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onSaveSubaccounts={async () => {}}
-            onNewSession={async (sess) => { const r = await startNewAcademicSession(pin, sess); setBanner(r.success ? { type: 'ok', text: `Session ${sess} started! All cards frozen until renewed.` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
+            onNewSession={async (sess, promote) => { const r = await startNewAcademicSession(pin, sess, promote); setBanner(r.success ? { type: 'ok', text: `Session ${sess} started! Cards frozen${promote ? ' & levels promoted (+100L)' : ''}.` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onRotateTenure={async (ten) => { const r = await rotateExecutiveTenurePins(pin, ten); setBanner(r.success ? { type: 'ok', text: `Tenure rotated to ${ten}! New SUG PIN: ${r.newSugPin}` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onSendPayout={async (p) => { const r = await createPayoutTransfer(pin, p); setBanner(r.success ? { type: 'ok', text: 'Transfer recorded as Pending Approval!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
           />

@@ -107,7 +107,7 @@ export async function updateRolePins(pin: string, sugPin: string, examPin: strin
   return { success: true };
 }
 
-export async function startNewAcademicSession(pin: string, nextSessionLabel: string) {
+export async function startNewAcademicSession(pin: string, nextSessionLabel: string, promoteLevels = false) {
   const actor = await resolveAdminActor(pin);
   if (!actor.isMaster) return { success: false, error: 'Only Master Admin can start a new session.' };
   const cleanSession = nextSessionLabel.trim();
@@ -115,10 +115,17 @@ export async function startNewAcademicSession(pin: string, nextSessionLabel: str
 
   const supabase = getSupabaseAdmin();
   await supabase.from('system_pricing').update({ active_session: cleanSession }).eq('id', 1);
+
+  if (promoteLevels) {
+    for (const lvl of Array.of(400, 300, 200, 100)) {
+      await supabase.from('students').update({ level: lvl + 100 }).eq('payment_status', 'Paid').eq('level', lvl);
+    }
+  }
+
   const { error } = await supabase.from('students').update({ payment_status: 'Unpaid', is_returning: true }).eq('payment_status', 'Paid');
   if (error) return { success: false, error: error.message };
 
-  await recordAuditLog(actor, 'SESSION_ROLLED_OVER', `Started academic session ${cleanSession} and froze active cards`);
+  await recordAuditLog(actor, 'SESSION_ROLLED_OVER', `Started academic session ${cleanSession}, froze active cards${promoteLevels ? ', and promoted levels (+100L)' : ''}`);
   return { success: true };
 }
 

@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Printer, Pencil, Trash2, Send, KeyRound, RotateCcw } from 'lucide-react';
+import * as XLSX from 'xlsx';
+import { Printer, Pencil, Trash2, Send, KeyRound, RotateCcw, Download } from 'lucide-react';
 
 interface Props {
   activeTab: 'print' | 'ledger' | 'reissue' | 'lecturers';
@@ -20,7 +21,7 @@ interface Props {
   onSavePricing: (cardFee: number, renewalFee: number, reissueFee: number, sugPct: number, repPct: number, assocId: string, assocPct: number) => void;
   onSaveRolePins: (sugPin: string, examPin: string, assocId: string, assocPin: string) => void;
   onSaveSubaccounts: (sugSub: string, assocId: string, assocSub: string) => void;
-  onNewSession: (nextSession: string) => void;
+  onNewSession: (nextSession: string, promoteLevels: boolean) => void;
   onRotateTenure: (nextTenure: string) => void;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   onSendPayout: (payload: any) => void;
@@ -52,6 +53,7 @@ export function PrintAndReissueTabs({
   const [pinAssoc, setPinAssoc] = useState(defaultAssoc?.id || '');
   const [assocPin, setAssocPin] = useState(String(defaultAssoc?.chapter_pin ?? '334455'));
   const [nextSession, setNextSession] = useState('');
+  const [promoteLevels, setPromoteLevels] = useState(true);
   const [nextTenure, setNextTenure] = useState('');
 
   const [payType, setPayType] = useState<'SUG' | 'ASSOCIATION'>('SUG');
@@ -139,8 +141,35 @@ export function PrintAndReissueTabs({
       </div>
     );
   }
-
   if (activeTab === 'ledger') {
+    function downloadMasterBackup() {
+      const wb = XLSX.utils.book_new();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const studentRows = (data?.students || []).map((s: any) => ({
+        Admission_No: s.admission_number, Full_Name: s.full_name, Department: s.departments?.code || '',
+        Level: s.level, Status: s.payment_status, Print_Stage: s.print_status,
+        Returning_Cardholder: s.is_returning ? 'Yes' : 'No', Card_Version: s.card_version,
+        Ref_Code: s.reference_code, QR_Token: s.qr_token,
+      }));
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const batchRows = (data?.batches || []).map((b: any) => ({
+        Batch_Code: b.batch_code, Class_Rep: b.class_rep_name, Department: b.departments?.code || '',
+        Level: b.level, Students: b.student_count, Gross_NGN: b.gross_amount_ngn,
+        Assoc_Cut_NGN: b.rep_commission_ngn, SUG_Cut_NGN: b.sug_commission_ngn,
+        Net_NGN: b.net_remitted_ngn, Session: b.academic_session,
+      }));
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const payoutRows = (data?.payouts || []).map((p: any) => ({
+        Recipient: p.recipient_label, Amount_NGN: p.amount_ngn, Bank: p.bank_name,
+        Account: p.account_number, Tx_Ref: p.transaction_ref, Status: p.status, Note: p.dispute_note || '',
+      }));
+
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(studentRows), 'Students');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(batchRows), 'Remittance_Batches');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(payoutRows), 'Payout_Transfers');
+      XLSX.writeFile(wb, `UDUS_SmartQR_Master_Backup_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    }
+
     return (
       <div className="space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -158,11 +187,17 @@ export function PrintAndReissueTabs({
           </form>
 
           <div className="bg-white p-5 rounded-xl border space-y-3 text-xs">
-            <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><RotateCcw className="w-4 h-4 text-amber-700" /> Annual Session Freeze &amp; Tenure Handover</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><RotateCcw className="w-4 h-4 text-amber-700" /> Annual Session Freeze &amp; Backup</h2>
+              <button type="button" onClick={downloadMasterBackup} className="px-3 py-1.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold flex items-center gap-1"><Download className="w-3.5 h-3.5" /> Backup Excel (.xlsx)</button>
+            </div>
             <p className="text-slate-600">Session: <strong>{data?.pricing?.active_session}</strong> • Tenure: <strong>{data?.pricing?.active_tenure}</strong></p>
-            <form onSubmit={(e) => { e.preventDefault(); if (confirm(`Freeze all cards for ${nextSession}? Returning students reactivate upon renewal without reprinting.`)) { onNewSession(nextSession); setNextSession(''); } }} className="flex gap-2">
-              <input type="text" required placeholder="New Session (e.g. 2026/2027)" value={nextSession} onChange={(e) => setNextSession(e.target.value)} className="flex-1 p-2 border rounded bg-white text-slate-900" />
-              <button type="submit" disabled={loading} className="px-3 py-2 bg-amber-600 text-white font-bold rounded-lg">Start Session</button>
+            <form onSubmit={(e) => { e.preventDefault(); if (confirm(`Freeze all cards for ${nextSession}${promoteLevels ? ' and promote 100L–400L students by +100L' : ''}?`)) { onNewSession(nextSession, promoteLevels); setNextSession(''); } }} className="space-y-2">
+              <label className="flex items-center gap-2 text-slate-700 font-semibold"><input type="checkbox" checked={promoteLevels} onChange={(e) => setPromoteLevels(e.target.checked)} /> Automatically promote Paid students by +100 Level (100L → 500L)</label>
+              <div className="flex gap-2">
+                <input type="text" required placeholder="New Session (e.g. 2026/2027)" value={nextSession} onChange={(e) => setNextSession(e.target.value)} className="flex-1 p-2 border rounded bg-white text-slate-900" />
+                <button type="submit" disabled={loading} className="px-3 py-2 bg-amber-600 text-white font-bold rounded-lg">Start Session</button>
+              </div>
             </form>
             <form onSubmit={(e) => { e.preventDefault(); if (confirm(`Reset all SUG & Association PINs for ${nextTenure}?`)) { onRotateTenure(nextTenure); setNextTenure(''); } }} className="flex gap-2 pt-2 border-t">
               <input type="text" required placeholder="New Tenure (e.g. 2026/2027 EXCO)" value={nextTenure} onChange={(e) => setNextTenure(e.target.value)} className="flex-1 p-2 border rounded bg-white text-slate-900" />
