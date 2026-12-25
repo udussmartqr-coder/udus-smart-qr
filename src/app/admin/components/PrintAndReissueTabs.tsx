@@ -17,8 +17,8 @@ interface Props {
   onReissue: (adm: string) => void;
   onAddLecturer: (staffId: string, fullName: string, deptId: string, personalPin: string) => void;
   onDeleteLecturer: (id: string, name: string) => void;
-  onSavePricing: (cardFee: number, reissueFee: number, sugPct: number, deptId: string, deptPct: number) => void;
-  onSaveRolePins: (sugPin: string, examPin: string, deptId: string, deptPin: string) => void;
+  onSavePricing: (cardFee: number, reissueFee: number, sugPct: number, assocId: string, assocPct: number) => void;
+  onSaveRolePins: (sugPin: string, examPin: string, assocId: string, assocPin: string) => void;
   onNewSession: (nextSession: string) => void;
   onRotateTenure: (nextTenure: string) => void;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -37,21 +37,22 @@ export function PrintAndReissueTabs({
   const [lecDept, setLecDept] = useState(filterDept);
   const [lecPin, setLecPin] = useState('');
 
+  const defaultAssoc = data?.associations?.[0];
   const [cardFee, setCardFee] = useState(String(data?.pricing?.card_fee_ngn ?? 1000));
   const [reissueFee, setReissueFee] = useState(String(data?.pricing?.reissue_fee_ngn ?? 1000));
   const [sugPct, setSugPct] = useState(String(data?.pricing?.sug_percentage ?? 10));
-  const [targetDept, setTargetDept] = useState(filterDept || data?.departments?.[0]?.id || '');
-  const [deptPct, setDeptPct] = useState('10');
+  const [targetAssoc, setTargetAssoc] = useState(defaultAssoc?.id || '');
+  const [assocPct, setAssocPct] = useState(String(defaultAssoc?.percentage ?? 10));
 
   const [sugPin, setSugPin] = useState(String(data?.pricing?.sug_pin ?? '556677'));
   const [examPin, setExamPin] = useState(String(data?.pricing?.exam_officer_pin ?? '224678'));
-  const [pinDept, setPinDept] = useState(filterDept || data?.departments?.[0]?.id || '');
-  const [deptPin, setDeptPin] = useState('334455');
+  const [pinAssoc, setPinAssoc] = useState(defaultAssoc?.id || '');
+  const [assocPin, setAssocPin] = useState(String(defaultAssoc?.chapter_pin ?? '334455'));
   const [nextSession, setNextSession] = useState('');
   const [nextTenure, setNextTenure] = useState('');
 
-  const [payType, setPayType] = useState<'SUG' | 'DEPARTMENT'>('SUG');
-  const [payDept, setPayDept] = useState(filterDept || data?.departments?.[0]?.id || '');
+  const [payType, setPayType] = useState<'SUG' | 'ASSOCIATION'>('SUG');
+  const [payAssoc, setPayAssoc] = useState(defaultAssoc?.id || '');
   const [payAmount, setPayAmount] = useState('');
   const [bankName, setBankName] = useState('');
   const [acctNo, setAcctNo] = useState('');
@@ -62,10 +63,10 @@ export function PrintAndReissueTabs({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <form onSubmit={(e) => { e.preventDefault(); onAddLecturer(staffId, lecName, lecDept || filterDept, lecPin); setStaffId(''); setLecName(''); setLecPin(''); }} className="bg-white p-5 rounded-xl border space-y-3">
           <h2 className="font-bold text-slate-900">Issue / Edit Lecturer Staff ID &amp; PIN</h2>
-          <input type="text" required placeholder="Staff ID (e.g. UDUS-LEC-02)" value={staffId} onChange={(e) => setStaffId(e.target.value.toUpperCase())} className="w-full px-3 py-2 border rounded-lg font-mono text-sm uppercase text-slate-900" />
-          <input type="text" required placeholder="Lecturer Full Name" value={lecName} onChange={(e) => setLecName(e.target.value.toUpperCase())} className="w-full px-3 py-2 border rounded-lg text-sm uppercase text-slate-900" />
-          <select value={lecDept || filterDept} onChange={(e) => setLecDept(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}</select>
-          <input type="text" required maxLength={6} pattern="\d{6}" placeholder="6-Digit Personal PIN" value={lecPin} onChange={(e) => setLecPin(e.target.value)} className="w-full px-3 py-2 border rounded-lg font-mono text-sm text-slate-900" />
+          <input type="text" required placeholder="Staff ID (e.g. UDUS-LEC-02)" value={staffId} onChange={(e) => setStaffId(e.target.value.toUpperCase())} className="w-full px-3 py-2 border rounded-lg font-mono text-sm uppercase bg-white text-slate-900" />
+          <input type="text" required placeholder="Lecturer Full Name" value={lecName} onChange={(e) => setLecName(e.target.value.toUpperCase())} className="w-full px-3 py-2 border rounded-lg text-sm uppercase bg-white text-slate-900" />
+          <select value={lecDept || filterDept} onChange={(e) => setLecDept(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{data?.departments.map((d: any) => <option key={d.id} value={d.id} className="bg-white text-slate-900">{d.name} ({d.code})</option>)}</select>
+          <input type="text" required maxLength={6} pattern="\d{6}" placeholder="6-Digit Personal PIN" value={lecPin} onChange={(e) => setLecPin(e.target.value)} className="w-full px-3 py-2 border rounded-lg font-mono text-sm bg-white text-slate-900" />
           <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold text-sm">Save / Update Lecturer PIN</button>
         </form>
         <div className="bg-white p-5 rounded-xl border space-y-2">
@@ -122,60 +123,60 @@ export function PrintAndReissueTabs({
     return (
       <div className="space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <form onSubmit={(e) => { e.preventDefault(); onSaveRolePins(sugPin, examPin, pinDept, deptPin); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
-            <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><KeyRound className="w-4 h-4 text-emerald-700" /> Executive &amp; Officer Access PINs</h2>
+          <form onSubmit={(e) => { e.preventDefault(); onSaveRolePins(sugPin, examPin, pinAssoc || defaultAssoc?.id, assocPin); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
+            <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><KeyRound className="w-4 h-4 text-emerald-700" /> Executive &amp; Association Chapter PINs</h2>
             <div className="grid grid-cols-2 gap-2">
-              <div><label className="font-bold">SUG Audit PIN</label><input type="text" maxLength={6} pattern="\d{6}" required value={sugPin} onChange={(e) => setSugPin(e.target.value)} className="w-full mt-1 p-2 border rounded font-mono text-slate-900" /></div>
-              <div><label className="font-bold">Exam Officer PIN</label><input type="text" maxLength={6} pattern="\d{6}" required value={examPin} onChange={(e) => setExamPin(e.target.value)} className="w-full mt-1 p-2 border rounded font-mono text-slate-900" /></div>
+              <div><label className="font-bold text-slate-700">SUG Audit PIN</label><input type="text" maxLength={6} pattern="\d{6}" required value={sugPin} onChange={(e) => setSugPin(e.target.value)} className="w-full mt-1 p-2 border rounded font-mono bg-white text-slate-900" /></div>
+              <div><label className="font-bold text-slate-700">Exam Officer PIN</label><input type="text" maxLength={6} pattern="\d{6}" required value={examPin} onChange={(e) => setExamPin(e.target.value)} className="w-full mt-1 p-2 border rounded font-mono bg-white text-slate-900" /></div>
             </div>
             <div className="grid grid-cols-3 gap-2 pt-2 border-t">
-              <div className="col-span-2"><label className="font-bold">Department / Chapter (NACOS, etc.)</label><select value={pinDept} onChange={(e) => { setPinDept(e.target.value); const d = data?.departments.find((x: { id: string }) => x.id === e.target.value); if (d) setDeptPin(String(d.chapter_pin || '334455')); }} className="w-full mt-1 p-2 border rounded text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name} (PIN: {d.chapter_pin})</option>)}</select></div>
-              <div><label className="font-bold">Chapter PIN</label><input type="text" maxLength={6} pattern="\d{6}" required value={deptPin} onChange={(e) => setDeptPin(e.target.value)} className="w-full mt-1 p-2 border rounded font-mono text-slate-900" /></div>
+              <div className="col-span-2"><label className="font-bold text-slate-700">Association (NACOS, NIMELSSA...)</label><select value={pinAssoc || defaultAssoc?.id || ''} onChange={(e) => { setPinAssoc(e.target.value); const a = data?.associations?.find((x: { id: string }) => x.id === e.target.value); if (a) setAssocPin(String(a.chapter_pin || '334455')); }} className="w-full mt-1 p-2 border rounded bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{(data?.associations || []).map((a: any) => <option key={a.id} value={a.id} className="bg-white text-slate-900">{a.code} — {a.name} (PIN: {a.chapter_pin})</option>)}</select></div>
+              <div><label className="font-bold text-slate-700">Chapter PIN</label><input type="text" maxLength={6} pattern="\d{6}" required value={assocPin} onChange={(e) => setAssocPin(e.target.value)} className="w-full mt-1 p-2 border rounded font-mono bg-white text-slate-900" /></div>
             </div>
             <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-800 text-white font-bold">Save Role &amp; Chapter PINs</button>
           </form>
 
           <div className="bg-white p-5 rounded-xl border space-y-3 text-xs">
             <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><RotateCcw className="w-4 h-4 text-amber-700" /> Annual Session Renewal &amp; Tenure Handover (Zero Data Loss)</h2>
-            <p className="text-slate-500">Current Session: <strong>{data?.pricing?.active_session}</strong> • Tenure: <strong>{data?.pricing?.active_tenure}</strong></p>
+            <p className="text-slate-600">Current Session: <strong>{data?.pricing?.active_session}</strong> • Tenure: <strong>{data?.pricing?.active_tenure}</strong></p>
             <form onSubmit={(e) => { e.preventDefault(); if (confirm(`Reset all Paid QR cards to Unpaid for ${nextSession}? Historical records remain intact.`)) { onNewSession(nextSession); setNextSession(''); } }} className="flex gap-2">
-              <input type="text" required placeholder="New Session (e.g. 2026/2027)" value={nextSession} onChange={(e) => setNextSession(e.target.value)} className="flex-1 p-2 border rounded text-slate-900" />
+              <input type="text" required placeholder="New Session (e.g. 2026/2027)" value={nextSession} onChange={(e) => setNextSession(e.target.value)} className="flex-1 p-2 border rounded bg-white text-slate-900" />
               <button type="submit" disabled={loading} className="px-3 py-2 bg-amber-600 text-white font-bold rounded-lg">Renew Session</button>
             </form>
-            <form onSubmit={(e) => { e.preventDefault(); if (confirm(`Reset all SUG & Chapter PINs for ${nextTenure}? Historical records remain intact.`)) { onRotateTenure(nextTenure); setNextTenure(''); } }} className="flex gap-2 pt-2 border-t">
-              <input type="text" required placeholder="New Tenure (e.g. 2026/2027 EXCO)" value={nextTenure} onChange={(e) => setNextTenure(e.target.value)} className="flex-1 p-2 border rounded text-slate-900" />
+            <form onSubmit={(e) => { e.preventDefault(); if (confirm(`Reset all SUG & Association PINs for ${nextTenure}? Historical records remain intact.`)) { onRotateTenure(nextTenure); setNextTenure(''); } }} className="flex gap-2 pt-2 border-t">
+              <input type="text" required placeholder="New Tenure (e.g. 2026/2027 EXCO)" value={nextTenure} onChange={(e) => setNextTenure(e.target.value)} className="flex-1 p-2 border rounded bg-white text-slate-900" />
               <button type="submit" disabled={loading} className="px-3 py-2 bg-slate-900 text-white font-bold rounded-lg">Reset Exco PINs</button>
             </form>
           </div>
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <form onSubmit={(e) => { e.preventDefault(); onSavePricing(Number(cardFee), Number(reissueFee), Number(sugPct), targetDept, Number(deptPct)); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
+          <form onSubmit={(e) => { e.preventDefault(); onSavePricing(Number(cardFee), Number(reissueFee), Number(sugPct), targetAssoc || defaultAssoc?.id, Number(assocPct)); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
             <h2 className="font-bold text-sm text-slate-900">Permanent Pricing &amp; Commission % (Admin Only)</h2>
             <div className="grid grid-cols-3 gap-2">
-              <div><label className="font-bold">Card Fee (₦)</label><input type="number" required value={cardFee} onChange={(e) => setCardFee(e.target.value)} className="w-full mt-1 p-2 border rounded text-slate-900" /></div>
-              <div><label className="font-bold">Reissue Fee (₦)</label><input type="number" required value={reissueFee} onChange={(e) => setReissueFee(e.target.value)} className="w-full mt-1 p-2 border rounded text-slate-900" /></div>
-              <div><label className="font-bold">SUG Share (%)</label><input type="number" step="0.1" required value={sugPct} onChange={(e) => setSugPct(e.target.value)} className="w-full mt-1 p-2 border rounded text-slate-900" /></div>
+              <div><label className="font-bold text-slate-700">Card Fee (₦)</label><input type="number" required value={cardFee} onChange={(e) => setCardFee(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
+              <div><label className="font-bold text-slate-700">Reissue Fee (₦)</label><input type="number" required value={reissueFee} onChange={(e) => setReissueFee(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
+              <div><label className="font-bold text-slate-700">SUG Share (%)</label><input type="number" step="0.1" required value={sugPct} onChange={(e) => setSugPct(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
             </div>
             <div className="grid grid-cols-3 gap-2 pt-2 border-t">
-              <div className="col-span-2"><label className="font-bold">Department / Chapter</label><select value={targetDept} onChange={(e) => { setTargetDept(e.target.value); const d = data?.departments.find((x: { id: string }) => x.id === e.target.value); if (d) setDeptPct(String(d.association_percentage)); }} className="w-full mt-1 p-2 border rounded text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name} ({d.association_percentage}%)</option>)}</select></div>
-              <div><label className="font-bold">Dept Share (%)</label><input type="number" step="0.1" required value={deptPct} onChange={(e) => setDeptPct(e.target.value)} className="w-full mt-1 p-2 border rounded text-slate-900" /></div>
+              <div className="col-span-2"><label className="font-bold text-slate-700">Association Chapter</label><select value={targetAssoc || defaultAssoc?.id || ''} onChange={(e) => { setTargetAssoc(e.target.value); const a = data?.associations?.find((x: { id: string }) => x.id === e.target.value); if (a) setAssocPct(String(a.percentage)); }} className="w-full mt-1 p-2 border rounded bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{(data?.associations || []).map((a: any) => <option key={a.id} value={a.id} className="bg-white text-slate-900">{a.code} — {a.name} ({a.percentage}%)</option>)}</select></div>
+              <div><label className="font-bold text-slate-700">Chapter %</label><input type="number" step="0.1" required value={assocPct} onChange={(e) => setAssocPct(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
             </div>
             <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Lock Permanent Pricing &amp; %</button>
           </form>
 
-          <form onSubmit={(e) => { e.preventDefault(); const dObj = data?.departments.find((x: { id: string }) => x.id === payDept); onSendPayout({ recipientType: payType, departmentId: payDept, recipientLabel: payType === 'SUG' ? 'UDUS SUG EXECUTIVE' : `${dObj?.name} (${dObj?.code})`, amount: Number(payAmount), bankName, accountNumber: acctNo, transactionRef: txRef }); setPayAmount(''); setTxRef(''); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
+          <form onSubmit={(e) => { e.preventDefault(); const aObj = data?.associations?.find((x: { id: string }) => x.id === (payAssoc || defaultAssoc?.id)); onSendPayout({ recipientType: payType, associationId: payAssoc || defaultAssoc?.id, recipientLabel: payType === 'SUG' ? 'UDUS SUG EXECUTIVE' : `${aObj?.code} (${aObj?.name})`, amount: Number(payAmount), bankName, accountNumber: acctNo, transactionRef: txRef }); setPayAmount(''); setTxRef(''); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
             <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><Send className="w-4 h-4 text-emerald-700" /> Send Payout &amp; Transaction Details</h2>
             <div className="grid grid-cols-2 gap-2">
-              <select value={payType} onChange={(e) => setPayType(e.target.value as 'SUG' | 'DEPARTMENT')} className="p-2 border rounded text-slate-900"><option value="SUG">SUG (School-Wide Share)</option><option value="DEPARTMENT">Department / Assoc. Share</option></select>
-              {payType === 'DEPARTMENT' && <select value={payDept} onChange={(e) => setPayDept(e.target.value)} className="p-2 border rounded text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.code}</option>)}</select>}
+              <select value={payType} onChange={(e) => setPayType(e.target.value as 'SUG' | 'ASSOCIATION')} className="p-2 border rounded bg-white text-slate-900"><option value="SUG">SUG (School-Wide Share)</option><option value="ASSOCIATION">Association (NACOS, NIMELSSA...)</option></select>
+              {payType === 'ASSOCIATION' && <select value={payAssoc || defaultAssoc?.id || ''} onChange={(e) => setPayAssoc(e.target.value)} className="p-2 border rounded bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{(data?.associations || []).map((a: any) => <option key={a.id} value={a.id} className="bg-white text-slate-900">{a.code}</option>)}</select>}
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <input type="number" required placeholder="Amount Sent (₦)" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} className="p-2 border rounded text-slate-900" />
-              <input type="text" required placeholder="Bank Name" value={bankName} onChange={(e) => setBankName(e.target.value)} className="p-2 border rounded text-slate-900" />
+              <input type="number" required placeholder="Amount Sent (₦)" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} className="p-2 border rounded bg-white text-slate-900" />
+              <input type="text" required placeholder="Bank Name" value={bankName} onChange={(e) => setBankName(e.target.value)} className="p-2 border rounded bg-white text-slate-900" />
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <input type="text" required placeholder="Account No" value={acctNo} onChange={(e) => setAcctNo(e.target.value)} className="p-2 border rounded font-mono text-slate-900" />
-              <input type="text" required placeholder="Tx Session / Ref ID" value={txRef} onChange={(e) => setTxRef(e.target.value)} className="p-2 border rounded font-mono text-slate-900" />
+              <input type="text" required placeholder="Account No" value={acctNo} onChange={(e) => setAcctNo(e.target.value)} className="p-2 border rounded font-mono bg-white text-slate-900" />
+              <input type="text" required placeholder="Tx Session / Ref ID" value={txRef} onChange={(e) => setTxRef(e.target.value)} className="p-2 border rounded font-mono bg-white text-slate-900" />
             </div>
             <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold">Record Transfer (Pending Approval)</button>
           </form>
@@ -183,8 +184,8 @@ export function PrintAndReissueTabs({
 
         <div className="bg-white p-5 rounded-xl border overflow-x-auto text-xs">
           <h3 className="font-bold text-sm text-slate-900 mb-2">Outgoing Payouts &amp; Confirmation Status</h3>
-          <table className="w-full text-left"><thead className="bg-slate-50 border-b"><tr><th className="p-2">Recipient</th><th className="p-2">Amount</th><th className="p-2">Bank &amp; Account</th><th className="p-2">Tx Ref</th><th className="p-2">Status</th></tr></thead>
-            <tbody className="divide-y">
+          <table className="w-full text-left"><thead className="bg-slate-50 border-b text-slate-700"><tr><th className="p-2">Recipient</th><th className="p-2">Amount</th><th className="p-2">Bank &amp; Account</th><th className="p-2">Tx Ref</th><th className="p-2">Status</th></tr></thead>
+            <tbody className="divide-y text-slate-800">
               {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
               {(data?.payouts || []).map((p: any) => (
                 <tr key={p.id}><td className="p-2 font-bold">{p.recipient_label}</td><td className="p-2 font-bold text-emerald-700">₦{Number(p.amount_ngn).toLocaleString()}</td><td className="p-2">{p.bank_name} • {p.account_number}</td><td className="p-2 font-mono">{p.transaction_ref}</td><td className="p-2 font-bold">{p.status}{p.dispute_note ? ` (${p.dispute_note})` : ''}</td></tr>
@@ -201,7 +202,7 @@ export function PrintAndReissueTabs({
       <form onSubmit={(e) => { e.preventDefault(); onReissue(reissueAdm); setReissueAdm(''); }} className="bg-white p-5 rounded-xl border space-y-3">
         <h2 className="font-bold text-slate-900">Lost / Damaged Card Replacement</h2>
         <p className="text-xs text-slate-500">Automatically billed at locked system reissue fee: <strong>₦{Number(data?.pricing?.reissue_fee_ngn || 0).toLocaleString()}</strong></p>
-        <input type="text" required placeholder="Student Admission Number" value={reissueAdm} onChange={(e) => setReissueAdm(e.target.value.toUpperCase())} className="w-full px-3 py-2 border rounded-xl font-mono text-sm uppercase text-slate-900" />
+        <input type="text" required placeholder="Student Admission Number" value={reissueAdm} onChange={(e) => setReissueAdm(e.target.value.toUpperCase())} className="w-full px-3 py-2 border rounded-xl font-mono text-sm uppercase bg-white text-slate-900" />
         <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-red-700 text-white font-bold text-sm">Revoke Old QR &amp; Reissue Card</button>
       </form>
       <div className="bg-white p-5 rounded-xl border space-y-2">

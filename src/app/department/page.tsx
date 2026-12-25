@@ -9,10 +9,11 @@ import { Building2, Users, FileSpreadsheet, Lock, Wallet, Check, X } from 'lucid
 export default function DepartmentPortalPage() {
   const [pin, setPin] = useState('');
   const [auth, setAuth] = useState(false);
+  const [isMaster, setIsMaster] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [data, setData] = useState<any>(null);
-  const [selectedDeptId, setSelectedDeptId] = useState('');
+  const [selectedAssocId, setSelectedAssocId] = useState('');
   const [denyId, setDenyId] = useState<string | null>(null);
   const [denyNote, setDenyNote] = useState('');
 
@@ -20,8 +21,11 @@ export default function DepartmentPortalPage() {
     const res = await fetchStakeholderDashboardData('hod', activePin);
     if (res.authorized) {
       setData(res);
-      if (!selectedDeptId && res.departments.length > 0) {
-        setSelectedDeptId(res.departments[0].id);
+      setIsMaster(res.isMaster);
+      if (res.scopedAssocId) {
+        setSelectedAssocId(res.scopedAssocId);
+      } else if (!selectedAssocId && res.associations.length > 0) {
+        setSelectedAssocId(res.associations[0].id);
       }
     }
   }
@@ -29,8 +33,9 @@ export default function DepartmentPortalPage() {
   async function handleUnlock(e: React.FormEvent) {
     e.preventDefault();
     setErr(null);
-    if (!(await verifyRolePin('hod', pin))) {
-      setErr('Invalid HOD / Association President PIN.');
+    const check = await verifyRolePin('hod', pin);
+    if (!check.valid) {
+      setErr('Invalid Association / HOD Chapter PIN.');
       return;
     }
     setAuth(true);
@@ -43,8 +48,8 @@ export default function DepartmentPortalPage() {
         <form onSubmit={handleUnlock} className="max-w-sm w-full bg-white rounded-2xl p-6 shadow-xl space-y-4">
           <Lock className="w-8 h-8 text-emerald-700 mx-auto" />
           <div className="text-center">
-            <h1 className="text-lg font-bold text-slate-900">HOD &amp; Association President Portal</h1>
-            <p className="text-xs text-slate-600 mt-1">Enter HOD / Departmental Chapter PIN</p>
+            <h1 className="text-lg font-bold text-slate-900">Association &amp; HOD Chapter Portal</h1>
+            <p className="text-xs text-slate-600 mt-1">Enter Chapter PIN (NACOS, NIMELSSA, LAWSAN...)</p>
           </div>
           {err && <p className="text-xs text-red-600 bg-red-50 p-2 rounded text-center">{err}</p>}
           <input type="password" inputMode="numeric" required maxLength={6} placeholder="••••••" value={pin} onChange={(e) => setPin(e.target.value)} className="w-full text-center text-2xl tracking-widest font-mono py-3 bg-slate-50 border-2 border-slate-400 focus:border-emerald-700 rounded-xl text-slate-900 placeholder:text-slate-400 outline-none" />
@@ -55,48 +60,51 @@ export default function DepartmentPortalPage() {
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const activeDept = (data?.departments ?? []).find((d: any) => d.id === selectedDeptId);
+  const activeAssoc = (data?.associations ?? []).find((a: any) => a.id === selectedAssocId);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const all = (data?.students ?? []).filter((s: any) => s.department_id === selectedDeptId);
+  const memberDeptIds = (data?.assocDepts ?? []).filter((m: any) => m.association_id === selectedAssocId).map((m: any) => m.department_id);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const memberDepts = (data?.departments ?? []).filter((d: any) => memberDeptIds.includes(d.id));
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const all = (data?.students ?? []).filter((s: any) => memberDeptIds.includes(s.department_id));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const paid = all.filter((s: any) => s.payment_status === 'Paid');
   const cardPrice = Number(data?.pricing?.card_fee_ngn || 0);
-  const deptPct = Number(activeDept?.association_percentage || 0);
-  const deptGross = paid.length * cardPrice;
-  const deptEarned = Math.round((deptGross * deptPct) / 100);
+  const assocPct = Number(activeAssoc?.percentage || 0);
+  const chapterGross = paid.length * cardPrice;
+  const chapterEarned = Math.round((chapterGross * assocPct) / 100);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const deptPayouts = (data?.payouts ?? []).filter((p: any) => p.recipient_type === 'DEPARTMENT' && p.department_id === selectedDeptId);
-  const levels = Array.from({ length: 5 }, (_, i) => (i + 1) * 100);
+  const chapterPayouts = (data?.payouts ?? []).filter((p: any) => p.association_id === selectedAssocId);
   return (
     <main className="min-h-screen bg-slate-100 pb-12">
       <header className="bg-emerald-900 text-white px-6 py-4 shadow">
         <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2"><Building2 className="w-6 h-6 text-emerald-300" /><div><h1 className="font-bold text-lg">HOD &amp; Departmental President Portal</h1><p className="text-xs text-emerald-200">NACOS • NIMELSSA • LAWSA • All UDUS Chapters</p></div></div>
+          <div className="flex items-center gap-2"><Building2 className="w-6 h-6 text-emerald-300" /><div><h1 className="font-bold text-lg">{activeAssoc?.code || 'Association'} Chapter Portal</h1><p className="text-xs text-emerald-200">{activeAssoc?.name}</p></div></div>
           <Link href="/clearance" className="px-4 py-2 rounded-lg bg-emerald-600 text-xs font-bold flex items-center gap-1.5"><FileSpreadsheet className="w-4 h-4" /> Exam Officer Export</Link>
         </div>
       </header>
       <div className="max-w-6xl mx-auto px-4 mt-6 space-y-6">
         <div className="bg-white p-4 rounded-xl border">
-          <label className="block text-xs font-bold text-slate-600 mb-1">Select Department / Association Chapter</label>
-          <select value={selectedDeptId} onChange={(e) => setSelectedDeptId(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm text-slate-900">
+          <label className="block text-xs font-bold text-slate-600 mb-1">Student Association Chapter</label>
+          <select disabled={!isMaster} value={selectedAssocId} onChange={(e) => setSelectedAssocId(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm bg-white text-slate-900 disabled:bg-slate-100">
             {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-            {(data?.departments ?? []).map((d: any) => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
+            {(data?.associations ?? []).map((a: any) => <option key={a.id} value={a.id} className="bg-white text-slate-900">{a.code} — {a.name}</option>)}
           </select>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-          <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">Chapter Paid Students</p><p className="text-2xl font-extrabold text-slate-900 mt-1">{paid.length} / {all.length}</p></div>
-          <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">Card Fee / Chapter Share</p><p className="text-2xl font-extrabold text-blue-700 mt-1">₦{cardPrice.toLocaleString()} • {deptPct}%</p></div>
-          <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">Chapter Gross ({activeDept?.code})</p><p className="text-2xl font-extrabold text-slate-800 mt-1">₦{deptGross.toLocaleString()}</p></div>
-          <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">Chapter Earned ({deptPct}%)</p><p className="text-2xl font-extrabold text-emerald-700 mt-1">₦{deptEarned.toLocaleString()}</p></div>
+          <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">{activeAssoc?.code} Paid Students</p><p className="text-2xl font-extrabold text-slate-900 mt-1">{paid.length} / {all.length}</p></div>
+          <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">Card Fee / {activeAssoc?.code} Share</p><p className="text-2xl font-extrabold text-blue-700 mt-1">₦{cardPrice.toLocaleString()} • {assocPct}%</p></div>
+          <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">{activeAssoc?.code} Gross</p><p className="text-2xl font-extrabold text-slate-800 mt-1">₦{chapterGross.toLocaleString()}</p></div>
+          <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">{activeAssoc?.code} Earned ({assocPct}%)</p><p className="text-2xl font-extrabold text-emerald-700 mt-1">₦{chapterEarned.toLocaleString()}</p></div>
         </div>
 
         <div className="bg-white p-5 rounded-xl border space-y-3 text-xs">
-          <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><Wallet className="w-4 h-4 text-emerald-700" /> Admin Payout Transfers to {activeDept?.code} ({deptPayouts.length})</h2>
-          {deptPayouts.length === 0 ? <p className="text-slate-500 py-3">No payout transfers recorded for this chapter yet.</p> : (
+          <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><Wallet className="w-4 h-4 text-emerald-700" /> Admin Payout Transfers to {activeAssoc?.code} ({chapterPayouts.length})</h2>
+          {chapterPayouts.length === 0 ? <p className="text-slate-500 py-3">No payout transfers recorded for {activeAssoc?.code} yet.</p> : (
             <div className="divide-y">
               {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-              {deptPayouts.map((p: any) => (
+              {chapterPayouts.map((p: any) => (
                 <div key={p.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="font-bold text-slate-900 text-sm">₦{Number(p.amount_ngn).toLocaleString()} <span className="font-normal text-xs text-slate-500">via {p.bank_name} ({p.account_number})</span></p>
@@ -121,18 +129,19 @@ export default function DepartmentPortalPage() {
         </div>
 
         <div className="bg-white p-5 rounded-xl border space-y-3">
-          <h2 className="font-bold text-slate-900 flex items-center gap-1.5"><Users className="w-4 h-4 text-emerald-700" /> {activeDept?.name} — Breakdown by Level</h2>
+          <h2 className="font-bold text-slate-900 flex items-center gap-1.5"><Users className="w-4 h-4 text-emerald-700" /> Member Departments Under {activeAssoc?.code} ({memberDepts.length})</h2>
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b text-slate-600 uppercase"><tr><th className="p-2.5">Level</th><th className="p-2.5">Registered</th><th className="p-2.5">Paid</th><th className="p-2.5">Unpaid</th><th className="p-2.5">Delivered</th></tr></thead>
+            <thead className="bg-slate-50 border-b text-slate-600 uppercase"><tr><th className="p-2.5">Department</th><th className="p-2.5">Registered</th><th className="p-2.5">Paid</th><th className="p-2.5">Unpaid</th><th className="p-2.5">Delivered</th></tr></thead>
             <tbody className="divide-y">
-              {levels.map((lvl) => {
+              {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+              {memberDepts.map((d: any) => {
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const lvlAll = all.filter((s: any) => s.level === lvl);
+                const dAll = all.filter((s: any) => s.department_id === d.id);
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const lvlPaid = lvlAll.filter((s: any) => s.payment_status === 'Paid');
+                const dPaid = dAll.filter((s: any) => s.payment_status === 'Paid');
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const lvlDeliv = lvlPaid.filter((s: any) => s.print_status === 'Handed to Class Rep');
-                return <tr key={lvl} className="text-slate-800"><td className="p-2.5 font-bold">{lvl} Level</td><td className="p-2.5">{lvlAll.length}</td><td className="p-2.5 font-bold text-emerald-700">{lvlPaid.length}</td><td className="p-2.5 text-amber-700">{lvlAll.length - lvlPaid.length}</td><td className="p-2.5 font-semibold text-blue-700">{lvlDeliv.length}</td></tr>;
+                const dDeliv = dPaid.filter((s: any) => s.print_status === 'Handed to Class Rep');
+                return <tr key={d.id} className="text-slate-800"><td className="p-2.5 font-bold">{d.name} ({d.code})</td><td className="p-2.5">{dAll.length}</td><td className="p-2.5 font-bold text-emerald-700">{dPaid.length}</td><td className="p-2.5 text-amber-700">{dAll.length - dPaid.length}</td><td className="p-2.5 font-semibold text-blue-700">{dDeliv.length}</td></tr>;
               })}
             </tbody>
           </table>

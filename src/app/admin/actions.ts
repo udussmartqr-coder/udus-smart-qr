@@ -14,6 +14,8 @@ export async function fetchAdminDashboardData(pin: string) {
 
   const [
     { data: pricing },
+    { data: associations },
+    { data: assocDepts },
     { data: faculties },
     { data: departments },
     { data: students },
@@ -23,18 +25,22 @@ export async function fetchAdminDashboardData(pin: string) {
     { data: payouts },
   ] = await Promise.all([
     supabase.from('system_pricing').select('*').eq('id', 1).single(),
+    supabase.from('associations').select('*').order('code'),
+    supabase.from('association_departments').select('*'),
     supabase.from('faculties').select('*').order('name'),
     supabase.from('departments').select('*, faculties(code, name)').order('name'),
     supabase.from('students').select('*, departments(code, name), faculties(code, name)').order('created_at', { ascending: false }),
     supabase.from('remittance_batches').select('*, departments(code, name)').order('created_at', { ascending: false }),
     supabase.from('revoked_tokens').select('*').order('revoked_at', { ascending: false }),
     supabase.from('lecturers').select('*, departments(code, name)').order('created_at', { ascending: false }),
-    supabase.from('payout_transfers').select('*, departments(code, name)').order('created_at', { ascending: false }),
+    supabase.from('payout_transfers').select('*').order('created_at', { ascending: false }),
   ]);
 
   return {
     authorized: true as const,
     pricing: pricing || { card_fee_ngn: 1000, reissue_fee_ngn: 1000, sug_percentage: 10, sug_pin: '556677', exam_officer_pin: '224678', active_session: '2025/2026', active_tenure: '2025/2026 EXCO' },
+    associations: associations || [],
+    assocDepts: assocDepts || [],
     faculties: faculties || [],
     departments: departments || [],
     students: students || [],
@@ -46,7 +52,7 @@ export async function fetchAdminDashboardData(pin: string) {
 }
 
 export async function updateSystemPricing(
-  pin: string, cardFee: number, reissueFee: number, sugPct: number, deptIdForPct?: string, deptPct?: number
+  pin: string, cardFee: number, reissueFee: number, sugPct: number, assocId?: string, assocPct?: number
 ) {
   if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
   const supabase = getSupabaseAdmin();
@@ -57,13 +63,13 @@ export async function updateSystemPricing(
     .eq('id', 1);
   if (error) return { success: false, error: error.message };
 
-  if (deptIdForPct && deptPct !== undefined) {
-    await supabase.from('departments').update({ association_percentage: deptPct }).eq('id', deptIdForPct);
+  if (assocId && assocPct !== undefined) {
+    await supabase.from('associations').update({ percentage: assocPct }).eq('id', assocId);
   }
   return { success: true };
 }
 
-export async function updateRolePins(pin: string, sugPin: string, examPin: string, deptId?: string, deptPin?: string) {
+export async function updateRolePins(pin: string, sugPin: string, examPin: string, assocId?: string, assocPin?: string) {
   if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
   const supabase = getSupabaseAdmin();
 
@@ -71,8 +77,8 @@ export async function updateRolePins(pin: string, sugPin: string, examPin: strin
     const { error } = await supabase.from('system_pricing').update({ sug_pin: sugPin.trim(), exam_officer_pin: examPin.trim() }).eq('id', 1);
     if (error) return { success: false, error: error.message };
   }
-  if (deptId && deptPin && /^\d{6}$/.test(deptPin.trim())) {
-    const { error } = await supabase.from('departments').update({ chapter_pin: deptPin.trim() }).eq('id', deptId);
+  if (assocId && assocPin && /^\d{6}$/.test(assocPin.trim())) {
+    const { error } = await supabase.from('associations').update({ chapter_pin: assocPin.trim() }).eq('id', assocId);
     if (error) return { success: false, error: error.message };
   }
   return { success: true };
@@ -85,7 +91,6 @@ export async function startNewAcademicSession(pin: string, nextSessionLabel: str
   const supabase = getSupabaseAdmin();
   await supabase.from('system_pricing').update({ active_session: cleanSession }).eq('id', 1);
 
-  // Reset all Paid students to Unpaid for annual QR card renewal without deleting any data
   const { error } = await supabase
     .from('students')
     .update({ payment_status: 'Unpaid', print_status: 'Unprinted' })
@@ -105,10 +110,10 @@ export async function rotateExecutiveTenurePins(pin: string, nextTenureLabel: st
 
   await supabase.from('system_pricing').update({ sug_pin: newSugPin, active_tenure: cleanTenure }).eq('id', 1);
 
-  const { data: depts } = await supabase.from('departments').select('id');
-  for (const d of depts || []) {
-    const randomDeptPin = String(crypto.randomInt(100000, 999999));
-    await supabase.from('departments').update({ chapter_pin: randomDeptPin }).eq('id', d.id);
+  const { data: assocs } = await supabase.from('associations').select('id');
+  for (const a of assocs || []) {
+    const randomAssocPin = String(crypto.randomInt(100000, 999999));
+    await supabase.from('associations').update({ chapter_pin: randomAssocPin }).eq('id', a.id);
   }
   return { success: true, newSugPin };
 }
@@ -121,21 +126,24 @@ export async function approveClassRepBatch(input: {
   if (!input.classRepName.trim()) return { success: false, error: 'Class Rep Name is required.' };
 
   const supabase = getSupabaseAdmin();
-  const [{ data: pricing }, { data: dept }, { data: selectedStudents }] = await Promise.all([
+  const [{ data: pricing }, { data: links }, { data: selectedStudents }] = await Promise.all([
     supabase.from('system_pricing').select('*').eq('id', 1).single(),
-    supabase.from('departments').select('association_percentage').eq('id', input.departmentId).single(),
+    supabase.from('association_departments').select('associations(percentage)').eq('department_id', input.departmentId),
     supabase.from('students').select('id, admission_number, passport_url').in('id', input.studentIds),
   ]);
 
   const missing = (selectedStudents || []).filter((s) => !s.passport_url);
   if (missing.length > 0) return { success: false, error: `NO PHOTO = NO PRINT LOCK: ${missing.map((s) => s.admission_number).join(', ')}` };
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const totalAssocPct = (links || []).reduce((sum: number, l: any) => sum + Number(l.associations?.percentage || 0), 0);
+
   const count = (selectedStudents || []).length;
   const unitFee = Number(pricing?.card_fee_ngn || 0);
   const gross = count * unitFee;
   const sugCut = Math.round((gross * Number(pricing?.sug_percentage || 0)) / 100);
-  const deptCut = Math.round((gross * Number(dept?.association_percentage || 0)) / 100);
-  const net = gross - sugCut - deptCut;
+  const assocCut = Math.round((gross * totalAssocPct) / 100);
+  const net = gross - sugCut - assocCut;
   const batchCode = `BATCH-${Date.now().toString().slice(-6)}`;
 
   const { data: batchRecord, error: bErr } = await supabase
@@ -144,7 +152,7 @@ export async function approveClassRepBatch(input: {
       batch_code: batchCode, class_rep_name: input.classRepName.trim().toUpperCase(),
       faculty_id: input.facultyId, department_id: input.departmentId, level: input.level,
       student_count: count, unit_fee_ngn: unitFee, gross_amount_ngn: gross,
-      rep_commission_ngn: deptCut, sug_commission_ngn: sugCut, net_remitted_ngn: net,
+      rep_commission_ngn: assocCut, sug_commission_ngn: sugCut, net_remitted_ngn: net,
       academic_session: pricing?.active_session || '2025/2026',
     })
     .select('id').single();
@@ -187,11 +195,12 @@ export async function reissueLostCard(pin: string, admissionNumber: string) {
   return { success: true, newToken: newQrToken, version: nextVersion };
 }
 
-export async function createPayoutTransfer(pin: string, input: { recipientType: 'SUG' | 'DEPARTMENT'; departmentId?: string; recipientLabel: string; amount: number; bankName: string; accountNumber: string; transactionRef: string }) {
+export async function createPayoutTransfer(pin: string, input: { recipientType: 'SUG' | 'ASSOCIATION'; associationId?: string; recipientLabel: string; amount: number; bankName: string; accountNumber: string; transactionRef: string }) {
   if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized' };
   const supabase = getSupabaseAdmin();
   const { error } = await supabase.from('payout_transfers').insert({
-    recipient_type: input.recipientType, department_id: input.recipientType === 'DEPARTMENT' ? input.departmentId : null,
+    recipient_type: input.recipientType === 'ASSOCIATION' ? 'DEPARTMENT' : 'SUG',
+    association_id: input.recipientType === 'ASSOCIATION' ? input.associationId : null,
     recipient_label: input.recipientLabel.trim().toUpperCase(), amount_ngn: input.amount,
     bank_name: input.bankName.trim().toUpperCase(), account_number: input.accountNumber.trim(),
     transaction_ref: input.transactionRef.trim().toUpperCase(), status: 'Pending',
