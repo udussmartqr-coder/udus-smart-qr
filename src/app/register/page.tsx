@@ -123,26 +123,31 @@ export default function RegisterPage() {
   const filteredDepts = departments.filter((d) => d.faculty_id === selectedFaculty);
 
   if (result && result.success) {
+    const regAdm = result.admissionNumber || result.data?.admission_number || admissionNumber;
+    const regName = result.fullName || result.data?.full_name || fullName;
+    const regRef = result.referenceCode || result.data?.reference_code || '';
+
     return (
       <main className="min-h-screen bg-slate-50 py-10 px-4">
         <div className="max-w-md mx-auto bg-white rounded-2xl shadow-md border border-emerald-200 p-6 text-center space-y-4">
           <CheckCircle2 className="w-12 h-12 text-emerald-700 mx-auto" />
           <h1 className="text-xl font-bold text-slate-900">Registration Recorded</h1>
-          <p className="text-xs text-slate-600">{result.fullName} • {result.admissionNumber}</p>
+          <p className="text-xs font-bold text-slate-700">{regName} • {regAdm}</p>
+          {error && <p className="text-xs text-red-600 bg-red-50 p-2.5 rounded-lg font-medium">{error}</p>}
 
           <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-4 space-y-2">
             <p className="text-xs font-bold text-emerald-900">Option 1: Pay Online Now (Instant Activation)</p>
-            <button type="button" disabled={payingOnline} onClick={() => handleStartOnlinePay(result.admissionNumber)} className="w-full py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm flex items-center justify-center gap-2">
+            <button type="button" disabled={payingOnline} onClick={() => handleStartOnlinePay(regAdm)} className="w-full py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm flex items-center justify-center gap-2">
               <CreditCard className="w-4 h-4" /> {payingOnline ? 'Connecting to Flutterwave...' : 'Pay Online via Flutterwave'}
             </button>
           </div>
 
           <div className="bg-slate-50 border rounded-xl p-4">
             <p className="text-xs uppercase tracking-wider text-slate-500 font-semibold">Option 2: Pay via Class Rep (Ref Code)</p>
-            <p className="text-3xl font-mono font-extrabold text-slate-900 tracking-widest mt-1">{result.referenceCode}</p>
+            <p className="text-3xl font-mono font-extrabold text-slate-900 tracking-widest mt-1">{regRef}</p>
             <p className="text-[11px] text-slate-500 mt-1">Give your Admission Number &amp; Ref Code to your Class Rep for batch remittance.</p>
           </div>
-          <button type="button" onClick={() => { setResult(null); setAdmissionNumber(''); setFullName(''); setPhotoPreview(null); setCompressedFile(null); }} className="w-full py-2.5 rounded-xl bg-slate-800 text-white text-xs font-semibold">Register Another Student</button>
+          <button type="button" onClick={() => { setResult(null); setError(null); setAdmissionNumber(''); setFullName(''); setPhotoPreview(null); setCompressedFile(null); }} className="w-full py-2.5 rounded-xl bg-slate-800 text-white text-xs font-semibold">Register Another Student</button>
         </div>
       </main>
     );
