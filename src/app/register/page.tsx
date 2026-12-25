@@ -107,7 +107,9 @@ export default function RegisterPage() {
     formData.append('facultyId', selectedFaculty);
     formData.append('departmentId', departmentId);
     formData.append('level', level);
+    formData.append('photo', compressedFile);
     formData.append('passport', compressedFile);
+    formData.append('passportPhoto', compressedFile);
 
     const response = await registerStudent(formData);
     setSubmitting(false);
