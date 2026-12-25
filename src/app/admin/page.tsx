@@ -5,7 +5,8 @@ import {
   verifyAdminPin, fetchAdminDashboardData, approveClassRepBatch,
   updatePrintStatus, reissueLostCard, registerLecturerAccount,
   deleteLecturerAccount, updateStudentRecord, deleteStudentRecord,
-  updateSystemPricing, createPayoutTransfer,
+  updateSystemPricing, createPayoutTransfer, updateRolePins,
+  startNewAcademicSession, rotateExecutiveTenurePins,
 } from './actions';
 import { PrintAndReissueTabs } from './components/PrintAndReissueTabs';
 import { AdminOversightTabs } from './components/AdminOversightTabs';
@@ -74,14 +75,14 @@ export default function AdminHubPage() {
     <main className="min-h-screen bg-slate-100 pb-12">
       <header className="bg-emerald-900 text-white px-6 py-4 shadow">
         <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-2"><Shield className="w-6 h-6 text-emerald-300" /><h1 className="font-bold text-lg">UDUS Authorized Admin Hub</h1></div>
+          <div className="flex items-center gap-2"><Shield className="w-6 h-6 text-emerald-300" /><div><h1 className="font-bold text-lg leading-tight">UDUS Authorized Admin Hub</h1><p className="text-[11px] text-emerald-200 font-mono">Session: {data?.pricing?.active_session} • {data?.pricing?.active_tenure}</p></div></div>
           <div className="flex flex-wrap gap-1.5 text-xs font-semibold">
             <button onClick={() => setActiveTab('approve')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'approve' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Users className="w-3.5 h-3.5" /> Approval</button>
             <button onClick={() => setActiveTab('print')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'print' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Printer className="w-3.5 h-3.5" /> Print</button>
             <button onClick={() => setActiveTab('lecturers')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'lecturers' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><GraduationCap className="w-3.5 h-3.5" /> Lecturers</button>
             <button onClick={() => setActiveTab('students')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'students' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><UserCog className="w-3.5 h-3.5" /> Students</button>
             <button onClick={() => setActiveTab('oversight')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'oversight' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Eye className="w-3.5 h-3.5" /> All Attendance</button>
-            <button onClick={() => setActiveTab('ledger')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'ledger' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Receipt className="w-3.5 h-3.5" /> Pricing &amp; Payouts</button>
+            <button onClick={() => setActiveTab('ledger')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'ledger' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Receipt className="w-3.5 h-3.5" /> PINs, Pricing &amp; Payouts</button>
             <button onClick={() => setActiveTab('reissue')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'reissue' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><RefreshCw className="w-3.5 h-3.5" /> Reissue</button>
           </div>
         </div>
@@ -90,22 +91,14 @@ export default function AdminHubPage() {
         {banner && <div className={`p-3.5 rounded-xl text-sm font-medium border ${banner.type === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-700'}`}>{banner.text}</div>}
         {(activeTab === 'approve' || activeTab === 'print') && (
           <div className="bg-white p-4 rounded-xl border flex flex-wrap gap-4">
-            <select value={filterDept} onChange={(e) => { setFilterDept(e.target.value); setSelectedIds([]); }} className="flex-1 px-3 py-2 border rounded-lg text-sm text-slate-900">
-              {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-              {data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
-            </select>
-            <select value={filterLevel} onChange={(e) => { setFilterLevel(e.target.value); setSelectedIds([]); }} className="w-40 px-3 py-2 border rounded-lg text-sm text-slate-900">
-              {[100, 200, 300, 400, 500].map((l) => <option key={l} value={l}>{l} Level</option>)}
-            </select>
+            <select value={filterDept} onChange={(e) => { setFilterDept(e.target.value); setSelectedIds([]); }} className="flex-1 px-3 py-2 border rounded-lg text-sm text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}</select>
+            <select value={filterLevel} onChange={(e) => { setFilterLevel(e.target.value); setSelectedIds([]); }} className="w-40 px-3 py-2 border rounded-lg text-sm text-slate-900">{[100, 200, 300, 400, 500].map((l) => <option key={l} value={l}>{l} Level</option>)}</select>
           </div>
         )}
         {activeTab === 'approve' ? (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-2 bg-white p-5 rounded-xl border space-y-4">
-              <div className="flex justify-between"><h2 className="font-bold text-slate-900">Unpaid ({unpaid.length})</h2>
-                {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                <button type="button" onClick={() => setSelectedIds(unpaid.map((s: any) => s.id))} className="text-xs text-emerald-700 font-bold">Select All</button>
-              </div>
+              <div className="flex justify-between"><h2 className="font-bold text-slate-900">Unpaid ({unpaid.length})</h2>{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}<button type="button" onClick={() => setSelectedIds(unpaid.map((s: any) => s.id))} className="text-xs text-emerald-700 font-bold">Select All</button></div>
               <div className="flex gap-2">
                 <textarea rows={2} placeholder="Paste Admission Numbers..." value={pasteBox} onChange={(e) => setPasteBox(e.target.value)} className="flex-1 text-xs font-mono p-2 border rounded-lg text-slate-900" />
                 {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
@@ -143,8 +136,11 @@ export default function AdminHubPage() {
             onReissue={async (adm) => { const r = await reissueLostCard(pin, adm); setBanner(r.success ? { type: 'ok', text: `Issued V${r.version} (${r.newToken})` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onAddLecturer={async (sId, name, dId, pPin) => { const r = await registerLecturerAccount(pin, sId, name, dId, pPin); setBanner(r.success ? { type: 'ok', text: `Lecturer ${sId} saved!` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onDeleteLecturer={async (id, name) => { const r = await deleteLecturerAccount(pin, id); setBanner(r.success ? { type: 'ok', text: `Removed ${name}` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
-            onSavePricing={async (c, rFee, sPct, dId, dPct) => { const r = await updateSystemPricing(pin, c, rFee, sPct, dId, dPct); setBanner(r.success ? { type: 'ok', text: 'System pricing & percentages locked!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
-            onSendPayout={async (p) => { const r = await createPayoutTransfer(pin, p); setBanner(r.success ? { type: 'ok', text: 'Transfer recorded as Pending Confirmation!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
+            onSavePricing={async (c, rFee, sPct, dId, dPct) => { const r = await updateSystemPricing(pin, c, rFee, sPct, dId, dPct); setBanner(r.success ? { type: 'ok', text: 'Pricing & % locked!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
+            onSaveRolePins={async (sP, eP, dId, dP) => { const r = await updateRolePins(pin, sP, eP, dId, dP); setBanner(r.success ? { type: 'ok', text: 'Role & Chapter PINs updated!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
+            onNewSession={async (sess) => { const r = await startNewAcademicSession(pin, sess); setBanner(r.success ? { type: 'ok', text: `Rolled over to ${sess}! All QR cards reset to Unpaid for annual renewal.` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
+            onRotateTenure={async (ten) => { const r = await rotateExecutiveTenurePins(pin, ten); setBanner(r.success ? { type: 'ok', text: `Tenure rotated to ${ten}! New SUG PIN: ${r.newSugPin} & all Chapter PINs randomized.` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
+            onSendPayout={async (p) => { const r = await createPayoutTransfer(pin, p); setBanner(r.success ? { type: 'ok', text: 'Transfer recorded as Pending Approval!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
           />
         )}
       </div>

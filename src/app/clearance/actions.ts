@@ -1,12 +1,11 @@
 'use server';
 
 import { getSupabaseAdmin } from '@/lib/supabase';
-import { verifyAdminPin } from '../admin/actions';
+import { verifyRolePin } from '@/lib/roleAuth';
 
 export async function fetchClearanceCourses(pin: string) {
-  if (!(await verifyAdminPin(pin))) {
-    return { authorized: false as const };
-  }
+  const auth = await verifyRolePin('exam', pin);
+  if (!auth.valid) return { authorized: false as const };
 
   const supabase = getSupabaseAdmin();
   const [{ data: sessions }, { data: departments }] = await Promise.all([
@@ -33,9 +32,8 @@ export async function fetchClearanceCourses(pin: string) {
 }
 
 export async function computeCourseEligibility(pin: string, courseCode: string, homeDeptId: string) {
-  if (!(await verifyAdminPin(pin))) {
-    return { success: false as const, error: 'Unauthorized PIN' };
-  }
+  const auth = await verifyRolePin('exam', pin);
+  if (!auth.valid) return { success: false as const, error: 'Unauthorized PIN' };
 
   const cleanCode = courseCode.trim().toUpperCase();
   const supabase = getSupabaseAdmin();

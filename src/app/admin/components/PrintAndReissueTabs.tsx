@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Printer, Pencil, Trash2, Send } from 'lucide-react';
+import { Printer, Pencil, Trash2, Send, KeyRound, RotateCcw } from 'lucide-react';
 
 interface Props {
   activeTab: 'print' | 'ledger' | 'reissue' | 'lecturers';
@@ -18,13 +18,17 @@ interface Props {
   onAddLecturer: (staffId: string, fullName: string, deptId: string, personalPin: string) => void;
   onDeleteLecturer: (id: string, name: string) => void;
   onSavePricing: (cardFee: number, reissueFee: number, sugPct: number, deptId: string, deptPct: number) => void;
+  onSaveRolePins: (sugPin: string, examPin: string, deptId: string, deptPin: string) => void;
+  onNewSession: (nextSession: string) => void;
+  onRotateTenure: (nextTenure: string) => void;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   onSendPayout: (payload: any) => void;
 }
 
 export function PrintAndReissueTabs({
   activeTab, data, paidFiltered, filterDept, filterLevel, pin, loading,
-  onStatusChange, onReissue, onAddLecturer, onDeleteLecturer, onSavePricing, onSendPayout,
+  onStatusChange, onReissue, onAddLecturer, onDeleteLecturer, onSavePricing,
+  onSaveRolePins, onNewSession, onRotateTenure, onSendPayout,
 }: Props) {
   const [printIds, setPrintIds] = useState<string[]>([]);
   const [reissueAdm, setReissueAdm] = useState('');
@@ -38,6 +42,13 @@ export function PrintAndReissueTabs({
   const [sugPct, setSugPct] = useState(String(data?.pricing?.sug_percentage ?? 10));
   const [targetDept, setTargetDept] = useState(filterDept || data?.departments?.[0]?.id || '');
   const [deptPct, setDeptPct] = useState('10');
+
+  const [sugPin, setSugPin] = useState(String(data?.pricing?.sug_pin ?? '556677'));
+  const [examPin, setExamPin] = useState(String(data?.pricing?.exam_officer_pin ?? '224678'));
+  const [pinDept, setPinDept] = useState(filterDept || data?.departments?.[0]?.id || '');
+  const [deptPin, setDeptPin] = useState('334455');
+  const [nextSession, setNextSession] = useState('');
+  const [nextTenure, setNextTenure] = useState('');
 
   const [payType, setPayType] = useState<'SUG' | 'DEPARTMENT'>('SUG');
   const [payDept, setPayDept] = useState(filterDept || data?.departments?.[0]?.id || '');
@@ -53,10 +64,7 @@ export function PrintAndReissueTabs({
           <h2 className="font-bold text-slate-900">Issue / Edit Lecturer Staff ID &amp; PIN</h2>
           <input type="text" required placeholder="Staff ID (e.g. UDUS-LEC-02)" value={staffId} onChange={(e) => setStaffId(e.target.value.toUpperCase())} className="w-full px-3 py-2 border rounded-lg font-mono text-sm uppercase text-slate-900" />
           <input type="text" required placeholder="Lecturer Full Name" value={lecName} onChange={(e) => setLecName(e.target.value.toUpperCase())} className="w-full px-3 py-2 border rounded-lg text-sm uppercase text-slate-900" />
-          <select value={lecDept || filterDept} onChange={(e) => setLecDept(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm text-slate-900">
-            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-            {data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
-          </select>
+          <select value={lecDept || filterDept} onChange={(e) => setLecDept(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}</select>
           <input type="text" required maxLength={6} pattern="\d{6}" placeholder="6-Digit Personal PIN" value={lecPin} onChange={(e) => setLecPin(e.target.value)} className="w-full px-3 py-2 border rounded-lg font-mono text-sm text-slate-900" />
           <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold text-sm">Save / Update Lecturer PIN</button>
         </form>
@@ -85,14 +93,9 @@ export function PrintAndReissueTabs({
     return (
       <div className="bg-white p-5 rounded-xl border space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-bold text-slate-900">Verified Paid Print Queue ({paidFiltered.length})</h2>
-            <p className="text-xs text-slate-500">Tick specific Paid students to print, or leave unticked to print all Paid in this group</p>
-          </div>
+          <div><h2 className="font-bold text-slate-900">Verified Paid Print Queue ({paidFiltered.length})</h2><p className="text-xs text-slate-500">Tick specific Paid students or leave unticked to print all Paid in this group</p></div>
           <div className="flex flex-wrap gap-2">
-            <a href={printUrl} target="_blank" rel="noreferrer" className="px-4 py-2 rounded-lg bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5">
-              <Printer className="w-4 h-4" /> Print Selected ({activeIds.length})
-            </a>
+            <a href={printUrl} target="_blank" rel="noreferrer" className="px-4 py-2 rounded-lg bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"><Printer className="w-4 h-4" /> Print Selected ({activeIds.length})</a>
             <button type="button" onClick={() => onStatusChange(activeIds, 'Printed & Bundled')} className="px-3 py-2 rounded-lg bg-amber-600 text-white text-xs font-bold">Mark Bundled</button>
             <button type="button" onClick={() => onStatusChange(activeIds, 'Handed to Class Rep')} className="px-3 py-2 rounded-lg bg-slate-800 text-white text-xs font-bold">Mark Handed to Rep</button>
           </div>
@@ -119,18 +122,45 @@ export function PrintAndReissueTabs({
     return (
       <div className="space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <form onSubmit={(e) => { e.preventDefault(); onSaveRolePins(sugPin, examPin, pinDept, deptPin); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
+            <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><KeyRound className="w-4 h-4 text-emerald-700" /> Executive &amp; Officer Access PINs</h2>
+            <div className="grid grid-cols-2 gap-2">
+              <div><label className="font-bold">SUG Audit PIN</label><input type="text" maxLength={6} pattern="\d{6}" required value={sugPin} onChange={(e) => setSugPin(e.target.value)} className="w-full mt-1 p-2 border rounded font-mono text-slate-900" /></div>
+              <div><label className="font-bold">Exam Officer PIN</label><input type="text" maxLength={6} pattern="\d{6}" required value={examPin} onChange={(e) => setExamPin(e.target.value)} className="w-full mt-1 p-2 border rounded font-mono text-slate-900" /></div>
+            </div>
+            <div className="grid grid-cols-3 gap-2 pt-2 border-t">
+              <div className="col-span-2"><label className="font-bold">Department / Chapter (NACOS, etc.)</label><select value={pinDept} onChange={(e) => { setPinDept(e.target.value); const d = data?.departments.find((x: { id: string }) => x.id === e.target.value); if (d) setDeptPin(String(d.chapter_pin || '334455')); }} className="w-full mt-1 p-2 border rounded text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name} (PIN: {d.chapter_pin})</option>)}</select></div>
+              <div><label className="font-bold">Chapter PIN</label><input type="text" maxLength={6} pattern="\d{6}" required value={deptPin} onChange={(e) => setDeptPin(e.target.value)} className="w-full mt-1 p-2 border rounded font-mono text-slate-900" /></div>
+            </div>
+            <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-800 text-white font-bold">Save Role &amp; Chapter PINs</button>
+          </form>
+
+          <div className="bg-white p-5 rounded-xl border space-y-3 text-xs">
+            <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><RotateCcw className="w-4 h-4 text-amber-700" /> Annual Session Renewal &amp; Tenure Handover (Zero Data Loss)</h2>
+            <p className="text-slate-500">Current Session: <strong>{data?.pricing?.active_session}</strong> • Tenure: <strong>{data?.pricing?.active_tenure}</strong></p>
+            <form onSubmit={(e) => { e.preventDefault(); if (confirm(`Reset all Paid QR cards to Unpaid for ${nextSession}? Historical records remain intact.`)) { onNewSession(nextSession); setNextSession(''); } }} className="flex gap-2">
+              <input type="text" required placeholder="New Session (e.g. 2026/2027)" value={nextSession} onChange={(e) => setNextSession(e.target.value)} className="flex-1 p-2 border rounded text-slate-900" />
+              <button type="submit" disabled={loading} className="px-3 py-2 bg-amber-600 text-white font-bold rounded-lg">Renew Session</button>
+            </form>
+            <form onSubmit={(e) => { e.preventDefault(); if (confirm(`Reset all SUG & Chapter PINs for ${nextTenure}? Historical records remain intact.`)) { onRotateTenure(nextTenure); setNextTenure(''); } }} className="flex gap-2 pt-2 border-t">
+              <input type="text" required placeholder="New Tenure (e.g. 2026/2027 EXCO)" value={nextTenure} onChange={(e) => setNextTenure(e.target.value)} className="flex-1 p-2 border rounded text-slate-900" />
+              <button type="submit" disabled={loading} className="px-3 py-2 bg-slate-900 text-white font-bold rounded-lg">Reset Exco PINs</button>
+            </form>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <form onSubmit={(e) => { e.preventDefault(); onSavePricing(Number(cardFee), Number(reissueFee), Number(sugPct), targetDept, Number(deptPct)); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
-            <h2 className="font-bold text-sm text-slate-900">Permanent System Pricing &amp; Commission % (Admin Only)</h2>
+            <h2 className="font-bold text-sm text-slate-900">Permanent Pricing &amp; Commission % (Admin Only)</h2>
             <div className="grid grid-cols-3 gap-2">
               <div><label className="font-bold">Card Fee (₦)</label><input type="number" required value={cardFee} onChange={(e) => setCardFee(e.target.value)} className="w-full mt-1 p-2 border rounded text-slate-900" /></div>
               <div><label className="font-bold">Reissue Fee (₦)</label><input type="number" required value={reissueFee} onChange={(e) => setReissueFee(e.target.value)} className="w-full mt-1 p-2 border rounded text-slate-900" /></div>
               <div><label className="font-bold">SUG Share (%)</label><input type="number" step="0.1" required value={sugPct} onChange={(e) => setSugPct(e.target.value)} className="w-full mt-1 p-2 border rounded text-slate-900" /></div>
             </div>
             <div className="grid grid-cols-3 gap-2 pt-2 border-t">
-              <div className="col-span-2"><label className="font-bold">Department / Assoc. Chapter</label><select value={targetDept} onChange={(e) => { setTargetDept(e.target.value); const d = data?.departments.find((x: { id: string }) => x.id === e.target.value); if (d) setDeptPct(String(d.association_percentage)); }} className="w-full mt-1 p-2 border rounded text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name} ({d.association_percentage}%)</option>)}</select></div>
+              <div className="col-span-2"><label className="font-bold">Department / Chapter</label><select value={targetDept} onChange={(e) => { setTargetDept(e.target.value); const d = data?.departments.find((x: { id: string }) => x.id === e.target.value); if (d) setDeptPct(String(d.association_percentage)); }} className="w-full mt-1 p-2 border rounded text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name} ({d.association_percentage}%)</option>)}</select></div>
               <div><label className="font-bold">Dept Share (%)</label><input type="number" step="0.1" required value={deptPct} onChange={(e) => setDeptPct(e.target.value)} className="w-full mt-1 p-2 border rounded text-slate-900" /></div>
             </div>
-            <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Lock Permanent Pricing &amp; Percentages</button>
+            <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Lock Permanent Pricing &amp; %</button>
           </form>
 
           <form onSubmit={(e) => { e.preventDefault(); const dObj = data?.departments.find((x: { id: string }) => x.id === payDept); onSendPayout({ recipientType: payType, departmentId: payDept, recipientLabel: payType === 'SUG' ? 'UDUS SUG EXECUTIVE' : `${dObj?.name} (${dObj?.code})`, amount: Number(payAmount), bankName, accountNumber: acctNo, transactionRef: txRef }); setPayAmount(''); setTxRef(''); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
@@ -144,10 +174,10 @@ export function PrintAndReissueTabs({
               <input type="text" required placeholder="Bank Name" value={bankName} onChange={(e) => setBankName(e.target.value)} className="p-2 border rounded text-slate-900" />
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <input type="text" required placeholder="Recipient Account No" value={acctNo} onChange={(e) => setAcctNo(e.target.value)} className="p-2 border rounded font-mono text-slate-900" />
-              <input type="text" required placeholder="Transfer Session / Ref ID" value={txRef} onChange={(e) => setTxRef(e.target.value)} className="p-2 border rounded font-mono text-slate-900" />
+              <input type="text" required placeholder="Account No" value={acctNo} onChange={(e) => setAcctNo(e.target.value)} className="p-2 border rounded font-mono text-slate-900" />
+              <input type="text" required placeholder="Tx Session / Ref ID" value={txRef} onChange={(e) => setTxRef(e.target.value)} className="p-2 border rounded font-mono text-slate-900" />
             </div>
-            <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold">Record Transfer (Pending Recipient Approval)</button>
+            <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold">Record Transfer (Pending Approval)</button>
           </form>
         </div>
 

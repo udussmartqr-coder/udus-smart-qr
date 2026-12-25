@@ -34,7 +34,7 @@ export async function fetchAdminDashboardData(pin: string) {
 
   return {
     authorized: true as const,
-    pricing: pricing || { card_fee_ngn: 1000, reissue_fee_ngn: 1000, sug_percentage: 10, default_dept_percentage: 10 },
+    pricing: pricing || { card_fee_ngn: 1000, reissue_fee_ngn: 1000, sug_percentage: 10, sug_pin: '556677', exam_officer_pin: '224678', active_session: '2025/2026', active_tenure: '2025/2026 EXCO' },
     faculties: faculties || [],
     departments: departments || [],
     students: students || [],
@@ -46,26 +46,15 @@ export async function fetchAdminDashboardData(pin: string) {
 }
 
 export async function updateSystemPricing(
-  pin: string,
-  cardFee: number,
-  reissueFee: number,
-  sugPct: number,
-  deptIdForPct?: string,
-  deptPct?: number
+  pin: string, cardFee: number, reissueFee: number, sugPct: number, deptIdForPct?: string, deptPct?: number
 ) {
   if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
   const supabase = getSupabaseAdmin();
 
   const { error } = await supabase
     .from('system_pricing')
-    .update({
-      card_fee_ngn: cardFee,
-      reissue_fee_ngn: reissueFee,
-      sug_percentage: sugPct,
-      updated_at: new Date().toISOString(),
-    })
+    .update({ card_fee_ngn: cardFee, reissue_fee_ngn: reissueFee, sug_percentage: sugPct, updated_at: new Date().toISOString() })
     .eq('id', 1);
-
   if (error) return { success: false, error: error.message };
 
   if (deptIdForPct && deptPct !== undefined) {
@@ -74,13 +63,58 @@ export async function updateSystemPricing(
   return { success: true };
 }
 
+export async function updateRolePins(pin: string, sugPin: string, examPin: string, deptId?: string, deptPin?: string) {
+  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
+  const supabase = getSupabaseAdmin();
+
+  if (/^\d{6}$/.test(sugPin.trim()) && /^\d{6}$/.test(examPin.trim())) {
+    const { error } = await supabase.from('system_pricing').update({ sug_pin: sugPin.trim(), exam_officer_pin: examPin.trim() }).eq('id', 1);
+    if (error) return { success: false, error: error.message };
+  }
+  if (deptId && deptPin && /^\d{6}$/.test(deptPin.trim())) {
+    const { error } = await supabase.from('departments').update({ chapter_pin: deptPin.trim() }).eq('id', deptId);
+    if (error) return { success: false, error: error.message };
+  }
+  return { success: true };
+}
+export async function startNewAcademicSession(pin: string, nextSessionLabel: string) {
+  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
+  const cleanSession = nextSessionLabel.trim();
+  if (!cleanSession) return { success: false, error: 'Enter the new academic session (e.g. 2026/2027).' };
+
+  const supabase = getSupabaseAdmin();
+  await supabase.from('system_pricing').update({ active_session: cleanSession }).eq('id', 1);
+
+  // Reset all Paid students to Unpaid for annual QR card renewal without deleting any data
+  const { error } = await supabase
+    .from('students')
+    .update({ payment_status: 'Unpaid', print_status: 'Unprinted' })
+    .eq('payment_status', 'Paid');
+
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function rotateExecutiveTenurePins(pin: string, nextTenureLabel: string) {
+  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
+  const cleanTenure = nextTenureLabel.trim();
+  if (!cleanTenure) return { success: false, error: 'Enter the new executive tenure label (e.g. 2026/2027 EXCO).' };
+
+  const supabase = getSupabaseAdmin();
+  const newSugPin = String(crypto.randomInt(100000, 999999));
+
+  await supabase.from('system_pricing').update({ sug_pin: newSugPin, active_tenure: cleanTenure }).eq('id', 1);
+
+  const { data: depts } = await supabase.from('departments').select('id');
+  for (const d of depts || []) {
+    const randomDeptPin = String(crypto.randomInt(100000, 999999));
+    await supabase.from('departments').update({ chapter_pin: randomDeptPin }).eq('id', d.id);
+  }
+  return { success: true, newSugPin };
+}
+
 export async function approveClassRepBatch(input: {
-  pin: string;
-  studentIds: string[];
-  classRepName: string;
-  facultyId: string;
-  departmentId: string;
-  level: number;
+  pin: string; studentIds: string[]; classRepName: string; facultyId: string; departmentId: string; level: number;
 }) {
   if (!(await verifyAdminPin(input.pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
   if (input.studentIds.length === 0) return { success: false, error: 'Select at least one student.' };
@@ -111,6 +145,7 @@ export async function approveClassRepBatch(input: {
       faculty_id: input.facultyId, department_id: input.departmentId, level: input.level,
       student_count: count, unit_fee_ngn: unitFee, gross_amount_ngn: gross,
       rep_commission_ngn: deptCut, sug_commission_ngn: sugCut, net_remitted_ngn: net,
+      academic_session: pricing?.active_session || '2025/2026',
     })
     .select('id').single();
 
