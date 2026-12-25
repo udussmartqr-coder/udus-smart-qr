@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { offlineDb, getOrCreateDeviceId } from '@/lib/offlineDb';
 import { downloadOfflineRoster, createLectureSession, joinSessionWithPin, syncOfflineScans } from './actions';
 import { CameraScanner } from './components/CameraScanner';
-import { DownloadCloud, Wifi, WifiOff, UploadCloud, QrCode, Users, GraduationCap } from 'lucide-react';
+import { DownloadCloud, Wifi, WifiOff, UploadCloud, QrCode, Users, GraduationCap, AlertTriangle, ShieldCheck } from 'lucide-react';
 
 interface ActiveSession {
   id: string;
@@ -17,6 +17,7 @@ interface ActiveSession {
 export default function ScannerPage() {
   const [deviceId, setDeviceId] = useState('');
   const [isOnline, setIsOnline] = useState(true);
+  const [persisted, setPersisted] = useState(false);
   const [rosterCount, setRosterCount] = useState(0);
   const [pendingCount, setPendingCount] = useState(0);
   const [sessionCount, setSessionCount] = useState(0);
@@ -41,6 +42,10 @@ export default function ScannerPage() {
   useEffect(() => {
     setDeviceId(getOrCreateDeviceId());
     setIsOnline(navigator.onLine);
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persist().then((granted) => setPersisted(granted)).catch(() => {});
+    }
     const onNet = () => setIsOnline(navigator.onLine);
     window.addEventListener('online', onNet);
     window.addEventListener('offline', onNet);
@@ -52,9 +57,8 @@ export default function ScannerPage() {
     setSyncing(true);
     setMsg(null);
     const res = await downloadOfflineRoster();
-    if (!res.success) {
-      setMsg(`Roster sync failed: ${res.error}`);
-    } else {
+    if (!res.success) setMsg(`Roster sync failed: ${res.error}`);
+    else {
       await offlineDb.transaction('rw', offlineDb.students, offlineDb.revokedTokens, async () => {
         await offlineDb.students.clear();
         await offlineDb.students.bulkPut(res.students);
@@ -66,7 +70,6 @@ export default function ScannerPage() {
     }
     setSyncing(false);
   }
-
   async function handleStartSession(e: React.FormEvent) {
     e.preventDefault();
     setSyncing(true);
@@ -98,7 +101,7 @@ export default function ScannerPage() {
       const ids = unsynced.map((u) => u.id!).filter(Boolean);
       await offlineDb.scanQueue.where('id').anyOf(ids).modify({ synced: 1 });
       await refreshCounts(session?.id);
-      setMsg(`Synced ${unsynced.length} scan(s) (${res.syncedCount} new unique attendance rows saved).`);
+      setMsg(`Synced ${unsynced.length} scan(s) (${res.syncedCount} unique attendance rows saved).`);
     }
     setSyncing(false);
   }
@@ -108,12 +111,23 @@ export default function ScannerPage() {
       <header className="bg-emerald-900 px-4 py-3.5 flex items-center justify-between shadow">
         <div className="flex items-center gap-2"><QrCode className="w-5 h-5 text-emerald-300" /><span className="font-bold text-sm">UDUS Offline Scanner</span></div>
         <div className="flex items-center gap-2 text-xs">
+          {persisted && <span title="Storage Locked" className="text-emerald-300 flex items-center gap-0.5"><ShieldCheck className="w-3.5 h-3.5" /> Locked</span>}
           <span className="font-mono bg-emerald-950 px-2 py-1 rounded">{rosterCount} Cached</span>
           {isOnline ? <Wifi className="w-4 h-4 text-emerald-300" /> : <WifiOff className="w-4 h-4 text-amber-400" />}
         </div>
       </header>
 
       <div className="max-w-md mx-auto px-4 mt-4 space-y-4">
+        {pendingCount > 0 && (
+          <div className="p-3 rounded-xl bg-amber-950/90 border border-amber-500 text-amber-200 text-xs flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span><strong>{pendingCount} unsynced scan(s)</strong> waiting on this phone. Upload before closing!</span>
+            </div>
+            {isOnline && <button type="button" onClick={handleBatchSync} disabled={syncing} className="px-2.5 py-1 rounded bg-amber-500 text-slate-950 font-bold shrink-0">Sync Now</button>}
+          </div>
+        )}
+
         {msg && <div className="p-3 rounded-xl bg-slate-800 border border-slate-700 text-xs text-emerald-300">{msg}</div>}
 
         <div className="grid grid-cols-2 gap-2">
@@ -131,7 +145,6 @@ export default function ScannerPage() {
               <button type="button" onClick={() => setRole('Lecturer')} className={`py-2 rounded-lg flex items-center justify-center gap-1 ${role === 'Lecturer' ? 'bg-emerald-700 text-white' : 'text-slate-400'}`}><GraduationCap className="w-4 h-4" /> Lecturer</button>
               <button type="button" onClick={() => setRole('Course Rep')} className={`py-2 rounded-lg flex items-center justify-center gap-1 ${role === 'Course Rep' ? 'bg-emerald-700 text-white' : 'text-slate-400'}`}><Users className="w-4 h-4" /> Course Rep</button>
             </div>
-
             {role === 'Lecturer' ? (
               <form onSubmit={handleStartSession} className="space-y-3">
                 <input type="text" required placeholder="Course Code (e.g. GST 101)" value={courseCode} onChange={(e) => setCourseCode(e.target.value.toUpperCase())} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm uppercase" />
@@ -159,9 +172,7 @@ export default function ScannerPage() {
                 <p className="text-[10px] text-slate-400">SCANNED</p>
               </div>
             </div>
-
             <CameraScanner sessionId={session.id} deviceId={deviceId} role={role} onScanRecorded={() => refreshCounts(session.id)} />
-
             <button type="button" onClick={() => setSession(null)} className="w-full py-2.5 rounded-xl bg-slate-800 text-xs font-semibold text-slate-300">Close / Switch Session</button>
           </div>
         )}
