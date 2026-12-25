@@ -112,3 +112,75 @@ export async function deleteSubAdminAccount(masterPin: string, subAdminId: strin
   await recordAuditLog(actor, 'SUB_ADMIN_REMOVED', `Revoked Sub-Admin access for ${label}`);
   return { success: true };
 }
+export async function toggleClassRepApproval(pin: string, repId: string, approve: boolean, repName: string) {
+  const actor = await resolveAdminActor(pin);
+  if (!actor.authorized || !actor.permissions.approve) return { success: false, error: 'Permission denied.' };
+
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from('class_reps').update({ is_approved: approve }).eq('id', repId);
+  if (error) return { success: false, error: error.message };
+
+  await recordAuditLog(actor, approve ? 'CLASS_REP_APPROVED' : 'CLASS_REP_SUSPENDED', `${approve ? 'Approved' : 'Suspended'} Class Rep ${repName}`);
+  return { success: true };
+}
+
+export async function processRepSubmissionBatch(pin: string, submissionId: string, decision: 'Approved' | 'Rejected') {
+  const actor = await resolveAdminActor(pin);
+  if (!actor.authorized || !actor.permissions.approve) return { success: false, error: 'Permission denied.' };
+
+  const supabase = getSupabaseAdmin();
+  const { data: sub } = await supabase
+    .from('pending_rep_submissions')
+    .select('*, departments(faculty_id)')
+    .eq('id', submissionId)
+    .single();
+
+  if (!sub || sub.status !== 'Pending') return { success: false, error: 'Submission not found or already processed.' };
+
+  if (decision === 'Rejected') {
+    await supabase.from('pending_rep_submissions').update({ status: 'Rejected' }).eq('id', submissionId);
+    await recordAuditLog(actor, 'REP_BATCH_REJECTED', `Rejected batch from ${sub.rep_name} (Ref: ${sub.bank_transfer_ref})`);
+    return { success: true };
+  }
+
+  const studentIds: string[] = Array.isArray(sub.student_ids) ? sub.student_ids : [];
+  const [{ data: pricing }, { data: links }, { data: selectedStudents }] = await Promise.all([
+    supabase.from('system_pricing').select('*').eq('id', 1).single(),
+    supabase.from('association_departments').select('associations(percentage)').eq('department_id', sub.department_id),
+    supabase.from('students').select('id, is_returning').in('id', studentIds),
+  ]);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const totalAssocPct = (links || []).reduce((sum: number, l: any) => sum + Number(l.associations?.percentage || 0), 0);
+  const gross = Number(sub.gross_amount_ngn || 0);
+  const sugCut = Math.round((gross * Number(pricing?.sug_percentage ?? 15)) / 100);
+  const assocCut = Math.round((gross * totalAssocPct) / 100);
+  const batchCode = `BATCH-${Date.now().toString().slice(-6)}`;
+
+  const { data: batchRecord, error: bErr } = await supabase.from('remittance_batches').insert({
+    batch_code: batchCode,
+    class_rep_name: sub.rep_name,
+    faculty_id: sub.departments?.faculty_id,
+    department_id: sub.department_id,
+    level: sub.level,
+    student_count: sub.student_count,
+    unit_fee_ngn: Number(pricing?.card_fee_ngn ?? 1500),
+    gross_amount_ngn: gross,
+    rep_commission_ngn: assocCut,
+    sug_commission_ngn: sugCut,
+    net_remitted_ngn: Number(sub.net_remitted_ngn || 0),
+    academic_session: pricing?.active_session || '2025/2026',
+  }).select('id').single();
+
+  if (bErr || !batchRecord) return { success: false, error: bErr?.message || 'Batch creation failed' };
+
+  const newIds = (selectedStudents || []).filter((s) => !s.is_returning).map((s) => s.id);
+  const renIds = (selectedStudents || []).filter((s) => s.is_returning).map((s) => s.id);
+
+  if (newIds.length > 0) await supabase.from('students').update({ payment_status: 'Paid', print_status: 'Unprinted', remittance_batch_id: batchRecord.id }).in('id', newIds);
+  if (renIds.length > 0) await supabase.from('students').update({ payment_status: 'Paid', print_status: 'Handed to Class Rep', remittance_batch_id: batchRecord.id }).in('id', renIds);
+
+  await supabase.from('pending_rep_submissions').update({ status: 'Approved' }).eq('id', submissionId);
+  await recordAuditLog(actor, 'REP_BATCH_APPROVED', `Approved Class Rep ${sub.rep_name} batch (${sub.student_count} students, Tx: ${sub.bank_transfer_ref})`);
+  return { success: true };
+}

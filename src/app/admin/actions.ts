@@ -27,6 +27,8 @@ export async function fetchAdminDashboardData(pin: string) {
     { data: payouts },
     { data: subAdmins },
     { data: auditLogs },
+    { data: classReps },
+    { data: repSubmissions },
   ] = await Promise.all([
     supabase.from('system_pricing').select('*').eq('id', 1).single(),
     supabase.from('associations').select('*').order('code'),
@@ -40,6 +42,8 @@ export async function fetchAdminDashboardData(pin: string) {
     supabase.from('payout_transfers').select('*').order('created_at', { ascending: false }),
     actor.isMaster ? supabase.from('sub_admins').select('*').order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
     actor.isMaster ? supabase.from('admin_audit_logs').select('*').order('created_at', { ascending: false }).limit(150) : Promise.resolve({ data: [] }),
+    (actor.isMaster || actor.permissions.approve) ? supabase.from('class_reps').select('*, departments(code, name)').order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
+    (actor.isMaster || actor.permissions.approve) ? supabase.from('pending_rep_submissions').select('*, departments(code, name)').order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
   ]);
 
   return {
@@ -61,9 +65,10 @@ export async function fetchAdminDashboardData(pin: string) {
     payouts: payouts || [],
     subAdmins: subAdmins || [],
     auditLogs: auditLogs || [],
+    classReps: classReps || [],
+    repSubmissions: repSubmissions || [],
   };
 }
-
 export async function updateSystemPricing(
   pin: string, cardFee: number, renewalFee: number, reissueFee: number,
   sugPct: number, repPct: number, assocId?: string, assocPct?: number
@@ -84,6 +89,7 @@ export async function updateSystemPricing(
   await recordAuditLog(actor, 'PRICING_UPDATED', `Set New=₦${cardFee}, Renewal=₦${renewalFee}, Reissue=₦${reissueFee}, SUG=${sugPct}%, Rep=${repPct}%`);
   return { success: true };
 }
+
 export async function updateRolePins(pin: string, sugPin: string, examPin: string, assocId?: string, assocPin?: string) {
   const actor = await resolveAdminActor(pin);
   if (!actor.isMaster) return { success: false, error: 'Only Master Admin can update Role PINs.' };
@@ -133,7 +139,6 @@ export async function rotateExecutiveTenurePins(pin: string, nextTenureLabel: st
   await recordAuditLog(actor, 'TENURE_PINS_ROTATED', `Rotated executive tenure to ${cleanTenure}`);
   return { success: true, newSugPin };
 }
-
 export async function approveClassRepBatch(input: {
   pin: string; studentIds: string[]; classRepName: string; facultyId: string; departmentId: string; level: number;
 }) {
@@ -181,6 +186,7 @@ export async function approveClassRepBatch(input: {
   await recordAuditLog(actor, 'BATCH_APPROVED', `Approved ${batchCode} (${newStudents.length} new, ${returningStudents.length} renewals) for Rep ${input.classRepName.toUpperCase()}`);
   return { success: true, batchCode, count: (selectedStudents || []).length, newCount: newStudents.length, renewalCount: returningStudents.length };
 }
+
 export async function updatePrintStatus(pin: string, studentIds: string[], nextStatus: 'Unprinted' | 'Printed & Bundled' | 'Handed to Class Rep') {
   const actor = await resolveAdminActor(pin);
   if (!actor.authorized || !actor.permissions.print) return { success: false, error: 'Permission denied: Print Queue.' };
@@ -190,7 +196,6 @@ export async function updatePrintStatus(pin: string, studentIds: string[], nextS
   await recordAuditLog(actor, 'PRINT_STATUS_UPDATED', `Marked ${studentIds.length} card(s) as ${nextStatus}`);
   return { success: true };
 }
-
 export async function reissueLostCard(pin: string, admissionNumber: string) {
   const actor = await resolveAdminActor(pin);
   if (!actor.authorized || !actor.permissions.reissue) return { success: false, error: 'Permission denied: Reissue.' };

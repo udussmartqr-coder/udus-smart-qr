@@ -97,7 +97,7 @@ export default function AdminHubPage() {
             {actor?.isMaster && <button onClick={() => setActiveTab('oversight')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'oversight' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Eye className="w-3.5 h-3.5" /> All Attendance</button>}
             {actor?.isMaster && <button onClick={() => setActiveTab('ledger')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'ledger' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Receipt className="w-3.5 h-3.5" /> PINs &amp; Pricing</button>}
             {perms.reissue && <button onClick={() => setActiveTab('reissue')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'reissue' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><RefreshCw className="w-3.5 h-3.5" /> Reissue</button>}
-            {actor?.isMaster && <button onClick={() => setActiveTab('subadmins')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'subadmins' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><ShieldAlert className="w-3.5 h-3.5" /> Sub-Admins &amp; Logs</button>}
+            {(actor?.isMaster || perms.approve) && <button onClick={() => setActiveTab('subadmins')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'subadmins' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><ShieldAlert className="w-3.5 h-3.5" /> Reps &amp; Logs</button>}
           </div>
         </div>
       </header>
@@ -142,8 +142,17 @@ export default function AdminHubPage() {
               <button type="submit" disabled={loading || selectedIds.length === 0} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold text-sm">Approve &amp; Activate ({selectedIds.length})</button>
             </form>
           </div>
-        ) : activeTab === 'subadmins' && actor?.isMaster ? (
-          <SubAdminsAndLogsTab pin={pin} subAdmins={data?.subAdmins || []} auditLogs={data?.auditLogs || []} onRefresh={() => loadAll(pin)} onNotify={setBanner} />
+        ) : activeTab === 'subadmins' && (actor?.isMaster || perms.approve) ? (
+          <SubAdminsAndLogsTab
+            pin={pin}
+            isMaster={Boolean(actor?.isMaster)}
+            subAdmins={data?.subAdmins || []}
+            auditLogs={data?.auditLogs || []}
+            classReps={data?.classReps || []}
+            repSubmissions={data?.repSubmissions || []}
+            onRefresh={() => loadAll(pin)}
+            onNotify={setBanner}
+          />
         ) : activeTab === 'students' || activeTab === 'oversight' ? (
           <AdminOversightTabs
             activeTab={activeTab} pin={pin} data={data}
