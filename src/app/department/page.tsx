@@ -3,8 +3,8 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { verifyRolePin } from '@/lib/roleAuth';
-import { fetchAdminDashboardData } from '../admin/actions';
-import { Building2, Users, CheckCircle2, Printer, FileSpreadsheet, Lock } from 'lucide-react';
+import { fetchAdminDashboardData, respondToPayout } from '../admin/actions';
+import { Building2, Users, CheckCircle2, FileSpreadsheet, Lock, Wallet, Check, X } from 'lucide-react';
 
 export default function DepartmentPortalPage() {
   const [pin, setPin] = useState('');
@@ -13,6 +13,16 @@ export default function DepartmentPortalPage() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [data, setData] = useState<any>(null);
   const [selectedDeptId, setSelectedDeptId] = useState('');
+  const [denyId, setDenyId] = useState<string | null>(null);
+  const [denyNote, setDenyNote] = useState('');
+
+  async function refresh() {
+    const res = await fetchAdminDashboardData('224678');
+    if (res.authorized) {
+      setData(res);
+      if (!selectedDeptId && res.departments.length > 0) setSelectedDeptId(res.departments[0].id);
+    }
+  }
 
   async function handleUnlock(e: React.FormEvent) {
     e.preventDefault();
@@ -20,12 +30,8 @@ export default function DepartmentPortalPage() {
       setErr('Invalid HOD / Association President PIN.');
       return;
     }
-    const res = await fetchAdminDashboardData(process.env.NEXT_PUBLIC_MASTER_BYPASS || '224678');
-    if (res.authorized) {
-      setAuth(true);
-      setData(res);
-      if (res.departments.length > 0) setSelectedDeptId(res.departments[0].id);
-    }
+    setAuth(true);
+    await refresh();
   }
 
   if (!auth) {
@@ -44,15 +50,18 @@ export default function DepartmentPortalPage() {
       </main>
     );
   }
-
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const activeDept = (data?.departments || []).find((d: any) => d.id === selectedDeptId);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const all = (data?.students || []).filter((s: any) => s.department_id === selectedDeptId);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const paid = all.filter((s: any) => s.payment_status === 'Paid');
+  const cardPrice = Number(data?.pricing?.card_fee_ngn || 0);
+  const deptPct = Number(activeDept?.association_percentage || 0);
+  const deptGross = paid.length * cardPrice;
+  const deptEarned = Math.round((deptGross * deptPct) / 100);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const distributed = paid.filter((s: any) => s.print_status === 'Handed to Class Rep');
+  const deptPayouts = (data?.payouts || []).filter((p: any) => p.recipient_type === 'DEPARTMENT' && p.department_id === selectedDeptId);
   const levels = Array.from({ length: 5 }, (_, i) => (i + 1) * 100);
 
   return (
@@ -71,15 +80,47 @@ export default function DepartmentPortalPage() {
             {(data?.departments || []).map((d: any) => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
           </select>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="bg-white p-4 rounded-xl border flex items-center gap-3"><Users className="w-8 h-8 text-slate-700" /><div><p className="text-xs text-slate-500">Total Enrolled ({activeDept?.code})</p><p className="text-2xl font-extrabold text-slate-900">{all.length}</p></div></div>
-          <div className="bg-white p-4 rounded-xl border flex items-center gap-3"><CheckCircle2 className="w-8 h-8 text-emerald-700" /><div><p className="text-xs text-slate-500">Verified Paid Cards</p><p className="text-2xl font-extrabold text-emerald-800">{paid.length}</p></div></div>
-          <div className="bg-white p-4 rounded-xl border flex items-center gap-3"><Printer className="w-8 h-8 text-blue-700" /><div><p className="text-xs text-slate-500">Handed to Class Reps</p><p className="text-2xl font-extrabold text-blue-800">{distributed.length}</p></div></div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+          <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">Chapter Paid Students</p><p className="text-2xl font-extrabold text-slate-900 mt-1">{paid.length} / {all.length}</p></div>
+          <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">Card Fee / Chapter Share</p><p className="text-2xl font-extrabold text-blue-700 mt-1">₦{cardPrice.toLocaleString()} • {deptPct}%</p></div>
+          <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">Chapter Gross ({activeDept?.code})</p><p className="text-2xl font-extrabold text-slate-800 mt-1">₦{deptGross.toLocaleString()}</p></div>
+          <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">Chapter Earned ({deptPct}%)</p><p className="text-2xl font-extrabold text-emerald-700 mt-1">₦{deptEarned.toLocaleString()}</p></div>
         </div>
+
+        <div className="bg-white p-5 rounded-xl border space-y-3 text-xs">
+          <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><Wallet className="w-4 h-4 text-emerald-700" /> Admin Payout Transfers to {activeDept?.code} ({deptPayouts.length})</h2>
+          {deptPayouts.length === 0 ? <p className="text-slate-500 py-3">No payout transfers recorded for this chapter yet.</p> : (
+            <div className="divide-y">
+              {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+              {deptPayouts.map((p: any) => (
+                <div key={p.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-bold text-slate-900 text-sm">₦{Number(p.amount_ngn).toLocaleString()} <span className="font-normal text-xs text-slate-500">via {p.bank_name} ({p.account_number})</span></p>
+                    <p className="font-mono text-slate-500">Tx Ref: {p.transaction_ref} • {new Date(p.created_at).toLocaleDateString()}</p>
+                  </div>
+                  {p.status === 'Pending' ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button type="button" onClick={async () => { await respondToPayout(p.id, 'Confirmed'); await refresh(); }} className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white font-bold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Confirm Received</button>
+                      {denyId === p.id ? (
+                        <div className="flex gap-1"><input placeholder="Reason..." value={denyNote} onChange={(e) => setDenyNote(e.target.value)} className="px-2 py-1 border rounded text-slate-900" /><button type="button" onClick={async () => { await respondToPayout(p.id, 'Denied', denyNote); setDenyId(null); setDenyNote(''); await refresh(); }} className="px-2 py-1 bg-red-700 text-white rounded font-bold">Submit</button></div>
+                      ) : (
+                        <button type="button" onClick={() => setDenyId(p.id)} className="px-3 py-1.5 rounded-lg bg-red-100 text-red-700 font-bold flex items-center gap-1"><X className="w-3.5 h-3.5" /> Deny</button>
+                      )}
+                    </div>
+                  ) : (
+                    <span className={`px-2.5 py-1 rounded-full font-bold ${p.status === 'Confirmed' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'}`}>{p.status}{p.dispute_note ? `: ${p.dispute_note}` : ''}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         <div className="bg-white p-5 rounded-xl border space-y-3">
-          <h2 className="font-bold text-slate-900">{activeDept?.name} — Breakdown by Level</h2>
+          <h2 className="font-bold text-slate-900 flex items-center gap-1.5"><Users className="w-4 h-4 text-emerald-700" /> {activeDept?.name} — Breakdown by Level</h2>
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b text-slate-600 uppercase"><tr><th className="p-2.5">Level</th><th className="p-2.5">Registered</th><th className="p-2.5">Paid</th><th className="p-2.5">Unpaid</th><th className="p-2.5">Delivered to Rep</th></tr></thead>
+            <thead className="bg-slate-50 border-b text-slate-600 uppercase"><tr><th className="p-2.5">Level</th><th className="p-2.5">Registered</th><th className="p-2.5">Paid</th><th className="p-2.5">Unpaid</th><th className="p-2.5">Delivered</th></tr></thead>
             <tbody className="divide-y">
               {levels.map((lvl) => {
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any

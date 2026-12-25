@@ -83,7 +83,7 @@ export function AdminOversightTabs({ activeTab, pin, data, onUpdateStudent, onDe
         <div className="divide-y max-h-96 overflow-y-auto text-xs">
           {sessions.map((s) => (
             <div key={s.id} className="py-2.5 flex items-center justify-between gap-2">
-              <div><p className="font-bold text-slate-900">{s.course_code} • {s.lecturer_name} <span className="font-mono text-slate-400">({s.lecturers?.staff_id || 'LEGACY'})</span></p><p className="font-mono text-slate-500">Class PIN: {s.session_pin} • {new Date(s.created_at).toLocaleString()} • {s.is_active ? 'OPEN' : 'CLOSED'}</p></div>
+              <div><p className="font-bold text-slate-900">{s.course_code} • {s.lecturer_name} <span className="text-emerald-700">({s.attendeeCount ?? 0} students)</span></p><p className="font-mono text-slate-500">Class PIN: {s.session_pin} • {new Date(s.created_at).toLocaleString()} • {s.is_active ? 'OPEN' : 'CLOSED'}</p></div>
               <div className="flex gap-1.5">
                 <button type="button" onClick={async () => { setInspectSess(s); const r = await fetchSessionAttendees(s.id); if (r.success) setAttendees(r.attendees); }} className="px-2.5 py-1.5 rounded bg-slate-800 text-white font-bold flex items-center gap-1"><Eye className="w-3 h-3" /> Inspect</button>
                 {s.is_active && <button type="button" onClick={async () => { await adminForceCloseSession(pin, s.id); const r = await fetchAllSessionsAdmin(pin); if (r.success) setSessions(r.sessions); }} className="px-2.5 py-1.5 rounded bg-red-100 text-red-700 font-bold flex items-center gap-1"><Lock className="w-3 h-3" /> Close</button>}

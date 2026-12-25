@@ -5,6 +5,7 @@ import {
   verifyAdminPin, fetchAdminDashboardData, approveClassRepBatch,
   updatePrintStatus, reissueLostCard, registerLecturerAccount,
   deleteLecturerAccount, updateStudentRecord, deleteStudentRecord,
+  updateSystemPricing, createPayoutTransfer,
 } from './actions';
 import { PrintAndReissueTabs } from './components/PrintAndReissueTabs';
 import { AdminOversightTabs } from './components/AdminOversightTabs';
@@ -22,9 +23,6 @@ export default function AdminHubPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [pasteBox, setPasteBox] = useState('');
   const [classRepName, setClassRepName] = useState('');
-  const [unitFee, setUnitFee] = useState('0');
-  const [repSplit, setRepSplit] = useState('0');
-  const [sugSplit, setSugSplit] = useState('0');
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   async function loadAll(adminPin: string) {
@@ -67,11 +65,7 @@ export default function AdminHubPage() {
     e.preventDefault();
     const deptObj = data.departments.find((d: { id: string }) => d.id === filterDept);
     setLoading(true);
-    const res = await approveClassRepBatch({
-      pin, studentIds: selectedIds, classRepName, classRepPhone: '', facultyId: deptObj.faculty_id,
-      departmentId: filterDept, level: Number(filterLevel), unitFee: Number(unitFee) || 0,
-      repCommissionPerCard: Number(repSplit) || 0, sugCommissionPerCard: Number(sugSplit) || 0,
-    });
+    const res = await approveClassRepBatch({ pin, studentIds: selectedIds, classRepName, facultyId: deptObj.faculty_id, departmentId: filterDept, level: Number(filterLevel) });
     setBanner(res.success ? { type: 'ok', text: `Batch ${res.batchCode} approved (${res.count} cards)!` } : { type: 'err', text: res.error || 'Failed' });
     if (res.success) { setSelectedIds([]); setPasteBox(''); await loadAll(pin); }
     setLoading(false);
@@ -87,7 +81,7 @@ export default function AdminHubPage() {
             <button onClick={() => setActiveTab('lecturers')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'lecturers' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><GraduationCap className="w-3.5 h-3.5" /> Lecturers</button>
             <button onClick={() => setActiveTab('students')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'students' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><UserCog className="w-3.5 h-3.5" /> Students</button>
             <button onClick={() => setActiveTab('oversight')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'oversight' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Eye className="w-3.5 h-3.5" /> All Attendance</button>
-            <button onClick={() => setActiveTab('ledger')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'ledger' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Receipt className="w-3.5 h-3.5" /> Ledger</button>
+            <button onClick={() => setActiveTab('ledger')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'ledger' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Receipt className="w-3.5 h-3.5" /> Pricing &amp; Payouts</button>
             <button onClick={() => setActiveTab('reissue')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'reissue' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><RefreshCw className="w-3.5 h-3.5" /> Reissue</button>
           </div>
         </div>
@@ -131,12 +125,8 @@ export default function AdminHubPage() {
             </div>
             <form onSubmit={handleApprove} className="bg-white p-5 rounded-xl border space-y-3 h-fit">
               <h3 className="font-bold text-slate-900 flex items-center gap-1.5"><CheckSquare className="w-4 h-4 text-emerald-700" /> Batch ({selectedIds.length})</h3>
+              <p className="text-xs text-slate-500 bg-slate-50 p-2 rounded border">Locked Card Price: <strong>₦{Number(data?.pricing?.card_fee_ngn || 0).toLocaleString()}</strong> / student</p>
               <input type="text" required placeholder="Class Rep Full Name *" value={classRepName} onChange={(e) => setClassRepName(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm text-slate-900" />
-              <div className="grid grid-cols-3 gap-2 text-xs">
-                <input type="number" min="0" placeholder="Fee ₦" value={unitFee} onChange={(e) => setUnitFee(e.target.value)} className="p-2 border rounded text-slate-900" />
-                <input type="number" min="0" placeholder="Rep ₦" value={repSplit} onChange={(e) => setRepSplit(e.target.value)} className="p-2 border rounded text-slate-900" />
-                <input type="number" min="0" placeholder="SUG ₦" value={sugSplit} onChange={(e) => setSugSplit(e.target.value)} className="p-2 border rounded text-slate-900" />
-              </div>
               <button type="submit" disabled={loading || selectedIds.length === 0} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold text-sm">Approve &amp; Queue ({selectedIds.length})</button>
             </form>
           </div>
@@ -150,9 +140,11 @@ export default function AdminHubPage() {
           <PrintAndReissueTabs
             activeTab={activeTab} data={data} paidFiltered={paid} filterDept={filterDept} filterLevel={filterLevel} pin={pin} loading={loading}
             onStatusChange={async (ids, next) => { await updatePrintStatus(pin, ids, next); await loadAll(pin); }}
-            onReissue={async (adm, fee) => { const r = await reissueLostCard(pin, adm, fee); setBanner(r.success ? { type: 'ok', text: `Issued V${r.version} (${r.newToken})` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
+            onReissue={async (adm) => { const r = await reissueLostCard(pin, adm); setBanner(r.success ? { type: 'ok', text: `Issued V${r.version} (${r.newToken})` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onAddLecturer={async (sId, name, dId, pPin) => { const r = await registerLecturerAccount(pin, sId, name, dId, pPin); setBanner(r.success ? { type: 'ok', text: `Lecturer ${sId} saved!` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onDeleteLecturer={async (id, name) => { const r = await deleteLecturerAccount(pin, id); setBanner(r.success ? { type: 'ok', text: `Removed ${name}` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
+            onSavePricing={async (c, rFee, sPct, dId, dPct) => { const r = await updateSystemPricing(pin, c, rFee, sPct, dId, dPct); setBanner(r.success ? { type: 'ok', text: 'System pricing & percentages locked!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
+            onSendPayout={async (p) => { const r = await createPayoutTransfer(pin, p); setBanner(r.success ? { type: 'ok', text: 'Transfer recorded as Pending Confirmation!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
           />
         )}
       </div>
