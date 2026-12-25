@@ -1,33 +1,38 @@
 'use client';
 
 import React, { useState } from 'react';
-import { verifyRolePin, fetchStakeholderDashboardData } from '@/lib/roleAuth';
+import { fetchStakeholderDashboardData } from '@/lib/roleAuth';
 import { respondToPayout } from '../admin/actions';
 import { BarChart3, ShieldCheck, Lock, Wallet, Check, X } from 'lucide-react';
 
 export default function TransparencyPage() {
   const [pin, setPin] = useState('');
   const [auth, setAuth] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [data, setData] = useState<any>(null);
   const [denyId, setDenyId] = useState<string | null>(null);
   const [denyNote, setDenyNote] = useState('');
 
-  async function refresh(activePin = pin) {
-    const res = await fetchStakeholderDashboardData('sug', activePin);
-    if (res.authorized) setData(res);
-  }
-
   async function handleUnlock(e: React.FormEvent) {
     e.preventDefault();
     setErr(null);
-    if (!(await verifyRolePin('sug', pin))) {
+    setLoading(true);
+    const res = await fetchStakeholderDashboardData('sug', pin);
+    if (!res.authorized) {
       setErr('Invalid SUG / Executive Auditor PIN.');
+      setLoading(false);
       return;
     }
+    setData(res);
     setAuth(true);
-    await refresh(pin);
+    setLoading(false);
+  }
+
+  async function refresh() {
+    const res = await fetchStakeholderDashboardData('sug', pin);
+    if (res.authorized) setData(res);
   }
 
   if (!auth) {
@@ -38,7 +43,7 @@ export default function TransparencyPage() {
           <div className="text-center"><h1 className="text-lg font-bold text-slate-900">SUG &amp; Executive Audit Portal</h1><p className="text-xs text-slate-600 mt-1">Enter SUG / Executive Auditor PIN</p></div>
           {err && <p className="text-xs text-red-600 bg-red-50 p-2 rounded text-center">{err}</p>}
           <input type="password" inputMode="numeric" required maxLength={6} placeholder="••••••" value={pin} onChange={(e) => setPin(e.target.value)} className="w-full text-center text-2xl tracking-widest font-mono py-3 bg-slate-50 border-2 border-slate-400 focus:border-emerald-700 rounded-xl text-slate-900 placeholder:text-slate-400 outline-none" />
-          <button type="submit" className="w-full py-3 rounded-xl bg-emerald-700 text-white font-bold text-sm">Unlock Revenue Audit</button>
+          <button type="submit" disabled={loading} className="w-full py-3 rounded-xl bg-emerald-700 text-white font-bold text-sm">{loading ? 'Verifying...' : 'Unlock Revenue Audit'}</button>
         </form>
       </main>
     );
@@ -52,6 +57,7 @@ export default function TransparencyPage() {
   const sugEarned = Math.round((schoolGross * sugPct) / 100);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const sugPayouts = (data?.payouts ?? []).filter((p: any) => p.recipient_type === 'SUG');
+
   return (
     <main className="min-h-screen bg-slate-100 pb-12">
       <header className="bg-emerald-900 text-white px-6 py-4 shadow">
@@ -63,9 +69,9 @@ export default function TransparencyPage() {
       <div className="max-w-5xl mx-auto px-4 mt-6 space-y-6">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">School-Wide Paid Cards</p><p className="text-2xl font-extrabold text-slate-900 mt-1">{paidStudents.length}</p></div>
-          <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">Locked Card Price / SUG %</p><p className="text-2xl font-extrabold text-blue-700 mt-1">₦{cardPrice.toLocaleString()} • {sugPct}%</p></div>
+          <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">Card Price / SUG Share</p><p className="text-2xl font-extrabold text-blue-700 mt-1">₦{cardPrice.toLocaleString()} • {sugPct}%</p></div>
           <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">School-Wide Gross</p><p className="text-2xl font-extrabold text-slate-800 mt-1">₦{schoolGross.toLocaleString()}</p></div>
-          <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">SUG Earned Share ({sugPct}%)</p><p className="text-2xl font-extrabold text-emerald-700 mt-1">₦{sugEarned.toLocaleString()}</p></div>
+          <div className="bg-white p-4 rounded-xl border"><p className="text-xs text-slate-500">SUG Earned ({sugPct}%)</p><p className="text-2xl font-extrabold text-emerald-700 mt-1">₦{sugEarned.toLocaleString()}</p></div>
         </div>
 
         <div className="bg-white p-5 rounded-xl border space-y-3 text-xs">
@@ -81,9 +87,9 @@ export default function TransparencyPage() {
                   </div>
                   {p.status === 'Pending' ? (
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <button type="button" onClick={async () => { await respondToPayout(p.id, 'Confirmed'); await refresh(pin); }} className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white font-bold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Confirm Received</button>
+                      <button type="button" onClick={async () => { await respondToPayout(p.id, 'Confirmed'); await refresh(); }} className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white font-bold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Confirm Received</button>
                       {denyId === p.id ? (
-                        <div className="flex gap-1"><input placeholder="Reason..." value={denyNote} onChange={(e) => setDenyNote(e.target.value)} className="px-2 py-1 border rounded text-slate-900" /><button type="button" onClick={async () => { await respondToPayout(p.id, 'Denied', denyNote); setDenyId(null); setDenyNote(''); await refresh(pin); }} className="px-2 py-1 bg-red-700 text-white rounded font-bold">Submit</button></div>
+                        <div className="flex gap-1"><input placeholder="Reason..." value={denyNote} onChange={(e) => setDenyNote(e.target.value)} className="px-2 py-1 border rounded text-slate-900" /><button type="button" onClick={async () => { await respondToPayout(p.id, 'Denied', denyNote); setDenyId(null); setDenyNote(''); await refresh(); }} className="px-2 py-1 bg-red-700 text-white rounded font-bold">Submit</button></div>
                       ) : (
                         <button type="button" onClick={() => setDenyId(p.id)} className="px-3 py-1.5 rounded-lg bg-red-100 text-red-700 font-bold flex items-center gap-1"><X className="w-3.5 h-3.5" /> Deny</button>
                       )}

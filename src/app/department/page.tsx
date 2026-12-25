@@ -2,13 +2,14 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { verifyRolePin, fetchStakeholderDashboardData } from '@/lib/roleAuth';
+import { fetchStakeholderDashboardData } from '@/lib/roleAuth';
 import { respondToPayout } from '../admin/actions';
 import { Building2, Users, FileSpreadsheet, Lock, Wallet, Check, X } from 'lucide-react';
 
 export default function DepartmentPortalPage() {
   const [pin, setPin] = useState('');
   const [auth, setAuth] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [isMaster, setIsMaster] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -17,31 +18,31 @@ export default function DepartmentPortalPage() {
   const [denyId, setDenyId] = useState<string | null>(null);
   const [denyNote, setDenyNote] = useState('');
 
-  async function refresh(activePin = pin) {
-    const res = await fetchStakeholderDashboardData('hod', activePin);
-    if (res.authorized) {
-      setData(res);
-      setIsMaster(res.isMaster);
-      if (res.scopedAssocId) {
-        setSelectedAssocId(res.scopedAssocId);
-      } else if (!selectedAssocId && res.associations.length > 0) {
-        setSelectedAssocId(res.associations[0].id);
-      }
-    }
-  }
-
   async function handleUnlock(e: React.FormEvent) {
     e.preventDefault();
     setErr(null);
-    const check = await verifyRolePin('hod', pin);
-    if (!check.valid) {
+    setLoading(true);
+    const res = await fetchStakeholderDashboardData('hod', pin);
+    if (!res.authorized) {
       setErr('Invalid Association / HOD Chapter PIN.');
+      setLoading(false);
       return;
     }
+    setData(res);
+    setIsMaster(res.isMaster);
+    if (res.scopedAssocId) {
+      setSelectedAssocId(res.scopedAssocId);
+    } else if (res.associations.length > 0) {
+      setSelectedAssocId(res.associations[0].id);
+    }
     setAuth(true);
-    await refresh(pin);
+    setLoading(false);
   }
 
+  async function refresh() {
+    const res = await fetchStakeholderDashboardData('hod', pin);
+    if (res.authorized) setData(res);
+  }
   if (!auth) {
     return (
       <main className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
@@ -53,7 +54,7 @@ export default function DepartmentPortalPage() {
           </div>
           {err && <p className="text-xs text-red-600 bg-red-50 p-2 rounded text-center">{err}</p>}
           <input type="password" inputMode="numeric" required maxLength={6} placeholder="••••••" value={pin} onChange={(e) => setPin(e.target.value)} className="w-full text-center text-2xl tracking-widest font-mono py-3 bg-slate-50 border-2 border-slate-400 focus:border-emerald-700 rounded-xl text-slate-900 placeholder:text-slate-400 outline-none" />
-          <button type="submit" className="w-full py-3 rounded-xl bg-emerald-700 text-white font-bold text-sm">Unlock Chapter Portal</button>
+          <button type="submit" disabled={loading} className="w-full py-3 rounded-xl bg-emerald-700 text-white font-bold text-sm">{loading ? 'Verifying...' : 'Unlock Chapter Portal'}</button>
         </form>
       </main>
     );
@@ -75,6 +76,7 @@ export default function DepartmentPortalPage() {
   const chapterEarned = Math.round((chapterGross * assocPct) / 100);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const chapterPayouts = (data?.payouts ?? []).filter((p: any) => p.association_id === selectedAssocId);
+
   return (
     <main className="min-h-screen bg-slate-100 pb-12">
       <header className="bg-emerald-900 text-white px-6 py-4 shadow">
@@ -112,9 +114,9 @@ export default function DepartmentPortalPage() {
                   </div>
                   {p.status === 'Pending' ? (
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <button type="button" onClick={async () => { await respondToPayout(p.id, 'Confirmed'); await refresh(pin); }} className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white font-bold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Confirm Received</button>
+                      <button type="button" onClick={async () => { await respondToPayout(p.id, 'Confirmed'); await refresh(); }} className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white font-bold flex items-center gap-1"><Check className="w-3.5 h-3.5" /> Confirm Received</button>
                       {denyId === p.id ? (
-                        <div className="flex gap-1"><input placeholder="Reason..." value={denyNote} onChange={(e) => setDenyNote(e.target.value)} className="px-2 py-1 border rounded text-slate-900" /><button type="button" onClick={async () => { await respondToPayout(p.id, 'Denied', denyNote); setDenyId(null); setDenyNote(''); await refresh(pin); }} className="px-2 py-1 bg-red-700 text-white rounded font-bold">Submit</button></div>
+                        <div className="flex gap-1"><input placeholder="Reason..." value={denyNote} onChange={(e) => setDenyNote(e.target.value)} className="px-2 py-1 border rounded text-slate-900" /><button type="button" onClick={async () => { await respondToPayout(p.id, 'Denied', denyNote); setDenyId(null); setDenyNote(''); await refresh(); }} className="px-2 py-1 bg-red-700 text-white rounded font-bold">Submit</button></div>
                       ) : (
                         <button type="button" onClick={() => setDenyId(p.id)} className="px-3 py-1.5 rounded-lg bg-red-100 text-red-700 font-bold flex items-center gap-1"><X className="w-3.5 h-3.5" /> Deny</button>
                       )}
