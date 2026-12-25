@@ -29,7 +29,7 @@ interface Props {
 export function PrintAndReissueTabs({
   activeTab, data, paidFiltered, filterDept, filterLevel, pin, loading,
   onStatusChange, onReissue, onAddLecturer, onDeleteLecturer, onSavePricing,
-  onSaveRolePins, onSaveSubaccounts, onNewSession, onRotateTenure, onSendPayout,
+  onSaveRolePins, onNewSession, onRotateTenure, onSendPayout,
 }: Props) {
   const [printIds, setPrintIds] = useState<string[]>([]);
   const [reissueAdm, setReissueAdm] = useState('');
@@ -46,9 +46,6 @@ export function PrintAndReissueTabs({
   const [repPct, setRepPct] = useState(String(data?.pricing?.class_rep_percentage ?? 5));
   const [targetAssoc, setTargetAssoc] = useState(defaultAssoc?.id || '');
   const [assocPct, setAssocPct] = useState(String(defaultAssoc?.percentage ?? 15));
-
-  const [sugSub, setSugSub] = useState(String(data?.pricing?.flw_sug_subaccount || ''));
-  const [assocSub, setAssocSub] = useState(String(defaultAssoc?.flw_subaccount_id || ''));
 
   const [sugPin, setSugPin] = useState(String(data?.pricing?.sug_pin ?? '556677'));
   const [examPin, setExamPin] = useState(String(data?.pricing?.exam_officer_pin ?? '224678'));
@@ -97,14 +94,32 @@ export function PrintAndReissueTabs({
     const activeIds = printIds.length > 0 ? printIds : paidFiltered.map((s) => s.id);
     const printUrl = `/admin/print?dept=${filterDept}&level=${filterLevel}&pin=${encodeURIComponent(pin)}${printIds.length > 0 ? `&ids=${printIds.join(',')}` : ''}`;
 
+    function copyWhatsAppBroadcast() {
+      const targetStudents = paidFiltered.filter((s) => activeIds.includes(s.id));
+      const deptObj = data?.departments?.find((d: { id: string }) => d.id === filterDept);
+      const lines = targetStudents.map((s, idx) => `${idx + 1}. ${s.full_name} (${s.admission_number})`);
+      const msg = [
+        `*UDUS SMART QR ID — READY FOR PICKUP*`,
+        `Department: *${deptObj?.name || ''} (${filterLevel} Level)*`,
+        `Total Cards: *${targetStudents.length}*`,
+        ``,
+        ...lines,
+        ``,
+        `Please collect your laminated Smart QR ID card from your Class Rep.`,
+      ].join('\n');
+      navigator.clipboard.writeText(msg);
+      alert(`Copied WhatsApp pickup list for ${targetStudents.length} student(s)! Paste into WhatsApp.`);
+    }
+
     return (
       <div className="bg-white p-5 rounded-xl border space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="font-bold text-slate-900">Verified Paid Print Queue ({paidFiltered.length})</h2><p className="text-xs text-slate-500">Tick specific Paid students or leave unticked to print all Paid in this group</p></div>
+          <div><h2 className="font-bold text-slate-900">Verified Paid Print Queue ({paidFiltered.length})</h2><p className="text-xs text-slate-500">Tick specific Paid students or leave unticked to select all Paid in this group</p></div>
           <div className="flex flex-wrap gap-2">
             <a href={printUrl} target="_blank" rel="noreferrer" className="px-4 py-2 rounded-lg bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"><Printer className="w-4 h-4" /> Print Selected ({activeIds.length})</a>
             <button type="button" onClick={() => onStatusChange(activeIds, 'Printed & Bundled')} className="px-3 py-2 rounded-lg bg-amber-600 text-white text-xs font-bold">Mark Bundled</button>
             <button type="button" onClick={() => onStatusChange(activeIds, 'Handed to Class Rep')} className="px-3 py-2 rounded-lg bg-slate-800 text-white text-xs font-bold">Mark Handed to Rep</button>
+            <button type="button" onClick={copyWhatsAppBroadcast} className="px-3 py-2 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-bold">Copy WhatsApp List</button>
           </div>
         </div>
         <div className="divide-y">
@@ -155,16 +170,6 @@ export function PrintAndReissueTabs({
             </form>
           </div>
         </div>
-
-        <form onSubmit={(e) => { e.preventDefault(); onSaveSubaccounts(sugSub, targetAssoc || defaultAssoc?.id, assocSub); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
-          <h2 className="font-bold text-sm text-slate-900">Flutterwave Auto-Split Subaccounts (RS_...)</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-            <div><label className="font-bold text-slate-700">SUG Subaccount ID</label><input type="text" placeholder="RS_..." value={sugSub} onChange={(e) => setSugSub(e.target.value)} className="w-full mt-1 p-2 border rounded font-mono bg-white text-slate-900" /></div>
-            <div><label className="font-bold text-slate-700">Association</label><select value={targetAssoc || defaultAssoc?.id || ''} onChange={(e) => { setTargetAssoc(e.target.value); const a = data?.associations?.find((x: { id: string }) => x.id === e.target.value); setAssocSub(a?.flw_subaccount_id || ''); }} className="w-full mt-1 p-2 border rounded bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{(data?.associations || []).map((a: any) => <option key={a.id} value={a.id} className="bg-white text-slate-900">{a.code} ({a.flw_subaccount_id || 'Not Set'})</option>)}</select></div>
-            <div><label className="font-bold text-slate-700">Chapter Subaccount ID</label><input type="text" placeholder="RS_..." value={assocSub} onChange={(e) => setAssocSub(e.target.value)} className="w-full mt-1 p-2 border rounded font-mono bg-white text-slate-900" /></div>
-          </div>
-          <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-800 text-white font-bold">Save Flutterwave Split Subaccounts</button>
-        </form>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <form onSubmit={(e) => { e.preventDefault(); onSavePricing(Number(cardFee), Number(renewalFee), Number(reissueFee), Number(sugPct), Number(repPct), targetAssoc || defaultAssoc?.id, Number(assocPct)); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
             <h2 className="font-bold text-sm text-slate-900">Negotiated Fees &amp; Percentage Splits (Editable Anytime)</h2>
@@ -175,10 +180,10 @@ export function PrintAndReissueTabs({
             </div>
             <div className="grid grid-cols-2 gap-2 pt-2 border-t">
               <div><label className="font-bold text-slate-700">SUG Share (%)</label><input type="number" step="0.1" required value={sugPct} onChange={(e) => setSugPct(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
-              <div><label className="font-bold text-slate-700">Class Rep % (Via Assoc.)</label><input type="number" step="0.1" required value={repPct} onChange={(e) => setRepPct(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
+              <div><label className="font-bold text-slate-700">Class Rep % (Bonus)</label><input type="number" step="0.1" required value={repPct} onChange={(e) => setRepPct(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
             </div>
             <div className="grid grid-cols-3 gap-2 pt-2 border-t">
-              <div className="col-span-2"><label className="font-bold text-slate-700">Association Chapter</label><select value={targetAssoc || defaultAssoc?.id || ''} onChange={(e) => { setTargetAssoc(e.target.value); const a = data?.associations?.find((x: { id: string }) => x.id === e.target.value); if (a) { setAssocPct(String(a.percentage)); setAssocSub(a.flw_subaccount_id || ''); } }} className="w-full mt-1 p-2 border rounded bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{(data?.associations || []).map((a: any) => <option key={a.id} value={a.id} className="bg-white text-slate-900">{a.code} — {a.name} ({a.percentage}%)</option>)}</select></div>
+              <div className="col-span-2"><label className="font-bold text-slate-700">Association Chapter</label><select value={targetAssoc || defaultAssoc?.id || ''} onChange={(e) => { setTargetAssoc(e.target.value); const a = data?.associations?.find((x: { id: string }) => x.id === e.target.value); if (a) setAssocPct(String(a.percentage)); }} className="w-full mt-1 p-2 border rounded bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{(data?.associations || []).map((a: any) => <option key={a.id} value={a.id} className="bg-white text-slate-900">{a.code} — {a.name} ({a.percentage}%)</option>)}</select></div>
               <div><label className="font-bold text-slate-700">Chapter %</label><input type="number" step="0.1" required value={assocPct} onChange={(e) => setAssocPct(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
             </div>
             <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Update Agreed Prices &amp; Percentages</button>
@@ -187,7 +192,7 @@ export function PrintAndReissueTabs({
           <form onSubmit={(e) => { e.preventDefault(); const aObj = data?.associations?.find((x: { id: string }) => x.id === (payAssoc || defaultAssoc?.id)); onSendPayout({ recipientType: payType, associationId: payAssoc || defaultAssoc?.id, recipientLabel: payType === 'SUG' ? 'UDUS SUG EXECUTIVE' : `${aObj?.code} (${aObj?.name})`, amount: Number(payAmount), bankName, accountNumber: acctNo, transactionRef: txRef }); setPayAmount(''); setTxRef(''); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
             <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><Send className="w-4 h-4 text-emerald-700" /> Send Payout &amp; Transaction Details</h2>
             <div className="grid grid-cols-2 gap-2">
-              <select value={payType} onChange={(e) => setPayType(e.target.value as 'SUG' | 'ASSOCIATION')} className="p-2 border rounded bg-white text-slate-900"><option value="SUG">SUG (School-Wide Share)</option><option value="ASSOCIATION">Association (+ Class Rep Share)</option></select>
+              <select value={payType} onChange={(e) => setPayType(e.target.value as 'SUG' | 'ASSOCIATION')} className="p-2 border rounded bg-white text-slate-900"><option value="SUG">SUG (School-Wide Share)</option><option value="ASSOCIATION">Association Chapter Share</option></select>
               {payType === 'ASSOCIATION' && <select value={payAssoc || defaultAssoc?.id || ''} onChange={(e) => setPayAssoc(e.target.value)} className="p-2 border rounded bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{(data?.associations || []).map((a: any) => <option key={a.id} value={a.id} className="bg-white text-slate-900">{a.code}</option>)}</select>}
             </div>
             <div className="grid grid-cols-2 gap-2">

@@ -33,7 +33,6 @@ export default function SystemManualPage() {
           </button>
         </div>
 
-        {/* Master Admin Blueprint Unlock Bar */}
         {!masterUnlocked ? (
           <form onSubmit={handleUnlockMaster} className="print:hidden bg-slate-900 text-white p-4 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2">
@@ -60,12 +59,14 @@ export default function SystemManualPage() {
             </thead>
             <tbody className="divide-y text-slate-800">
               <tr><td className="p-2 font-mono font-bold">/register</td><td className="p-2">Students</td><td className="p-2">Public</td><td className="p-2">300×350px WebP photo compression (&lt;45KB), HMAC QR token, 5-digit ref code.</td></tr>
+              <tr><td className="p-2 font-mono font-bold">/status</td><td className="p-2">Students</td><td className="p-2">Public (Adm No)</td><td className="p-2">Live payment verification, card print status &amp; 75% course attendance tracker.</td></tr>
+              <tr><td className="p-2 font-mono font-bold">/rep</td><td className="p-2">Class Reps</td><td className="p-2">Approved Rep PIN</td><td className="p-2">Class payment selector, 95% net remittance calculator &amp; transfer submission.</td></tr>
               <tr><td className="p-2 font-mono font-bold">/scan</td><td className="p-2">Lecturers &amp; Reps</td><td className="p-2">Staff PIN / Class PIN</td><td className="p-2">100% offline BarcodeDetector + jsQR loop, 0.8s cooldown, IndexedDB batch sync.</td></tr>
               <tr><td className="p-2 font-mono font-bold">/lecturer</td><td className="p-2">Course Lecturers</td><td className="p-2">Staff ID + 6-Digit PIN</td><td className="p-2">Private session ledger, attendee logs, close active Class Session PINs.</td></tr>
               <tr><td className="p-2 font-mono font-bold">/department</td><td className="p-2">20 Associations</td><td className="p-2">Chapter 6-Digit PIN</td><td className="p-2">Scoped revenue share (NACOS, NIMELSSA, LAWSAN, etc.), Confirm/Deny payouts.</td></tr>
               <tr><td className="p-2 font-mono font-bold">/clearance</td><td className="p-2">Exam Officers</td><td className="p-2">Exam Officer PIN</td><td className="p-2">Co-taught session merge, 75% eligibility math, carryover tags, .xlsx export.</td></tr>
               <tr><td className="p-2 font-mono font-bold">/transparency</td><td className="p-2">SUG Auditors</td><td className="p-2">SUG Audit PIN</td><td className="p-2">School-wide Paid count, SUG % share, two-step payout confirmation.</td></tr>
-              <tr><td className="p-2 font-mono font-bold">/admin</td><td className="p-2">Master Admin</td><td className="p-2">Master Admin PIN</td><td className="p-2">Batch approval, A4 CR80 print (/admin/print), CRUD, pricing, tenure resets.</td></tr>
+              <tr><td className="p-2 font-mono font-bold">/admin</td><td className="p-2">Master &amp; Sub-Admins</td><td className="p-2">Scoped 6-Digit PIN</td><td className="p-2">Batch &amp; Rep approval, A4 CR80 print, WhatsApp pickup list, CRUD, pricing &amp; audit logs.</td></tr>
             </tbody>
           </table>
         </section>
@@ -74,15 +75,18 @@ export default function SystemManualPage() {
             <section className="space-y-2 text-xs text-slate-800">
               <h2 className="text-sm font-extrabold text-emerald-900 uppercase border-b pb-1">2. Master Infrastructure &amp; Data Flow Diagram</h2>
               <pre className="bg-slate-950 text-emerald-300 p-4 rounded-xl font-mono text-[10.5px] overflow-x-auto leading-relaxed">{`[Student Phone (/register)] ---> Canvas 300x350 WebP (<45KB) ---> [Cloudflare Workers Edge]
-                                                                       |
-  +--------------------------------------------------------------------+
+[Class Rep Portal (/rep)]   ---> Net Remittance Batch Submit --------+
+                                                                     |
+  +------------------------------------------------------------------+
   | (Server Actions via Supabase service_role — Zero Public DB Writes)
   v
 [Supabase PostgreSQL + RLS] <---> [Supabase Storage: student-passports (Public CDN)]
-  |-- system_pricing (Locked Card Fee, Reissue Fee, SUG %, SUG/Exam PINs, Active Session)
+  |-- system_pricing (New/Renewal/Reissue Fees, SUG/Rep %, Role PINs, Active Session)
   |-- faculties & departments <--- association_departments ---> associations (20 Chapters)
-  |-- students (HMAC QR Token, Payment Status, Print Status, Card Version)
-  |-- remittance_batches & payout_transfers (Pending -> Confirmed / Denied Audit Trail)
+  |-- students (HMAC QR Token, Payment Status, Print Status, is_returning, Card Version)
+  |-- class_reps & pending_rep_submissions (1-Click Admin Verification Queue)
+  |-- sub_admins & admin_audit_logs (Scoped Operator PINs + Immutable Audit Trail)
+  |-- remittance_batches & payout_transfers (Pending -> Confirmed / Denied Escrow Trail)
   |-- revoked_tokens (Instant Lost-Card Blacklist synced to Offline Scanners)
   |-- lecturers & lecture_sessions (Co-Teaching Course Merge + 6-Digit Class PINs)
   +-- attendance_logs <=== bulk_sync_attendance() RPC (ON CONFLICT DO NOTHING)
@@ -107,10 +111,10 @@ export default function SystemManualPage() {
             </section>
 
             <section className="space-y-2 text-xs text-slate-700">
-              <h2 className="text-sm font-extrabold text-emerald-900 uppercase border-b pb-1">5. Financial Governance &amp; Annual Lifecycle Architecture</h2>
-              <p>• <strong>Scoped Revenue Isolation:</strong> Each of the 20 UDUS student associations (NACOS, NIMELSSA, LAWSAN, etc.) earns its admin-assigned percentage strictly from Paid students in its linked <code>association_departments</code>, while SUG earns its percentage across all Paid students university-wide.</p>
-              <p>• <strong>Two-Step Payout Escrow Trail:</strong> Admin transfers from the dedicated project bank account remain <code>Pending</code> until the receiving executive verifies the bank session ID and clicks <strong>Confirm Received</strong>.</p>
-              <p>• <strong>Zero-Data-Loss Annual Rollover:</strong> Starting a new academic session resets <code>students.payment_status</code> to <code>Unpaid</code> and rotating tenure randomizes all executive PINs while preserving 100% of historical attendance, batches, and payout records.</p>
+              <h2 className="text-sm font-extrabold text-emerald-900 uppercase border-b pb-1">5. Financial Governance &amp; Two-Tier Annual Lifecycle</h2>
+              <p>• <strong>Two-Tier Card Lifecycle:</strong> New students pay the New Card fee and enter the Print Queue; clicking <strong>Start Session</strong> freezes all cards (<code>Unpaid</code>, <code>is_returning = true</code>), and returning students reactivate immediately upon renewal with <strong>zero reprinting</strong>.</p>
+              <p>• <strong>Scoped Revenue Isolation:</strong> Each of the 20 UDUS student associations earns its negotiated percentage strictly from Paid students in its linked departments, while SUG earns its percentage across all Paid students university-wide.</p>
+              <p>• <strong>Two-Step Payout Escrow Trail:</strong> Admin transfers stay <code>Pending</code> until SUG or the Association President verifies the bank session ID and clicks <strong>Confirm Received</strong>.</p>
             </section>
           </div>
         )}
