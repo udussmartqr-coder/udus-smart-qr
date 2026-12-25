@@ -67,7 +67,7 @@ export default function AdminHubPage() {
     const deptObj = data.departments.find((d: { id: string }) => d.id === filterDept);
     setLoading(true);
     const res = await approveClassRepBatch({ pin, studentIds: selectedIds, classRepName, facultyId: deptObj.faculty_id, departmentId: filterDept, level: Number(filterLevel) });
-    setBanner(res.success ? { type: 'ok', text: `Batch ${res.batchCode} approved (${res.count} cards)!` } : { type: 'err', text: res.error || 'Failed' });
+    setBanner(res.success ? { type: 'ok', text: `Batch ${res.batchCode} approved (${res.newCount} new cards queued, ${res.renewalCount} renewals reactivated)!` } : { type: 'err', text: res.error || 'Failed' });
     if (res.success) { setSelectedIds([]); setPasteBox(''); await loadAll(pin); }
     setLoading(false);
   }
@@ -91,8 +91,8 @@ export default function AdminHubPage() {
         {banner && <div className={`p-3.5 rounded-xl text-sm font-medium border ${banner.type === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-700'}`}>{banner.text}</div>}
         {(activeTab === 'approve' || activeTab === 'print') && (
           <div className="bg-white p-4 rounded-xl border flex flex-wrap gap-4">
-            <select value={filterDept} onChange={(e) => { setFilterDept(e.target.value); setSelectedIds([]); }} className="flex-1 px-3 py-2 border rounded-lg text-sm text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}</select>
-            <select value={filterLevel} onChange={(e) => { setFilterLevel(e.target.value); setSelectedIds([]); }} className="w-40 px-3 py-2 border rounded-lg text-sm text-slate-900">{[100, 200, 300, 400, 500].map((l) => <option key={l} value={l}>{l} Level</option>)}</select>
+            <select value={filterDept} onChange={(e) => { setFilterDept(e.target.value); setSelectedIds([]); }} className="flex-1 px-3 py-2 border rounded-lg text-sm bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{data?.departments.map((d: any) => <option key={d.id} value={d.id} className="bg-white text-slate-900">{d.name} ({d.code})</option>)}</select>
+            <select value={filterLevel} onChange={(e) => { setFilterLevel(e.target.value); setSelectedIds([]); }} className="w-40 px-3 py-2 border rounded-lg text-sm bg-white text-slate-900">{[100, 200, 300, 400, 500].map((l) => <option key={l} value={l} className="bg-white text-slate-900">{l} Level</option>)}</select>
           </div>
         )}
         {activeTab === 'approve' ? (
@@ -100,27 +100,32 @@ export default function AdminHubPage() {
             <div className="lg:col-span-2 bg-white p-5 rounded-xl border space-y-4">
               <div className="flex justify-between"><h2 className="font-bold text-slate-900">Unpaid ({unpaid.length})</h2>{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}<button type="button" onClick={() => setSelectedIds(unpaid.map((s: any) => s.id))} className="text-xs text-emerald-700 font-bold">Select All</button></div>
               <div className="flex gap-2">
-                <textarea rows={2} placeholder="Paste Admission Numbers..." value={pasteBox} onChange={(e) => setPasteBox(e.target.value)} className="flex-1 text-xs font-mono p-2 border rounded-lg text-slate-900" />
+                <textarea rows={2} placeholder="Paste Admission Numbers..." value={pasteBox} onChange={(e) => setPasteBox(e.target.value)} className="flex-1 text-xs font-mono p-2 border rounded-lg bg-white text-slate-900" />
                 {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
                 <button type="button" onClick={() => { const t = pasteBox.toUpperCase().split(/[\s,;\n]+/); setSelectedIds(unpaid.filter((s: any) => t.includes(s.admission_number)).map((s: any) => s.id)); }} className="px-3 bg-slate-800 text-white text-xs rounded-lg flex items-center gap-1"><Search className="w-3.5 h-3.5" /> Match</button>
               </div>
               <div className="divide-y max-h-80 overflow-y-auto">
                 {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
                 {unpaid.map((s: any) => (
-                  <label key={s.id} className="flex items-center gap-3 py-2 text-sm cursor-pointer">
-                    <input type="checkbox" checked={selectedIds.includes(s.id)} onChange={() => setSelectedIds((p) => p.includes(s.id) ? p.filter((x) => x !== s.id) : [...p, s.id])} />
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={s.passport_url} alt="" className="w-8 h-9 object-cover rounded border" />
-                    <div><p className="font-semibold text-slate-900">{s.full_name}</p><p className="text-xs font-mono text-slate-500">{s.admission_number} • Ref: {s.reference_code}</p></div>
+                  <label key={s.id} className="flex items-center justify-between gap-3 py-2 text-sm cursor-pointer">
+                    <div className="flex items-center gap-3">
+                      <input type="checkbox" checked={selectedIds.includes(s.id)} onChange={() => setSelectedIds((p) => p.includes(s.id) ? p.filter((x) => x !== s.id) : [...p, s.id])} />
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={s.passport_url} alt="" className="w-8 h-9 object-cover rounded border" />
+                      <div><p className="font-semibold text-slate-900">{s.full_name}</p><p className="text-xs font-mono text-slate-500">{s.admission_number} • Ref: {s.reference_code}</p></div>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${s.is_returning ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                      {s.is_returning ? `RENEWAL ₦${Number(data?.pricing?.renewal_fee_ngn ?? 1000).toLocaleString()}` : `NEW ₦${Number(data?.pricing?.card_fee_ngn ?? 1500).toLocaleString()}`}
+                    </span>
                   </label>
                 ))}
               </div>
             </div>
             <form onSubmit={handleApprove} className="bg-white p-5 rounded-xl border space-y-3 h-fit">
               <h3 className="font-bold text-slate-900 flex items-center gap-1.5"><CheckSquare className="w-4 h-4 text-emerald-700" /> Batch ({selectedIds.length})</h3>
-              <p className="text-xs text-slate-500 bg-slate-50 p-2 rounded border">Locked Card Price: <strong>₦{Number(data?.pricing?.card_fee_ngn || 0).toLocaleString()}</strong> / student</p>
-              <input type="text" required placeholder="Class Rep Full Name *" value={classRepName} onChange={(e) => setClassRepName(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm text-slate-900" />
-              <button type="submit" disabled={loading || selectedIds.length === 0} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold text-sm">Approve &amp; Queue ({selectedIds.length})</button>
+              <p className="text-xs text-slate-600 bg-slate-50 p-2.5 rounded border">New: <strong>₦{Number(data?.pricing?.card_fee_ngn ?? 1500).toLocaleString()}</strong> • Renewal (No Print): <strong>₦{Number(data?.pricing?.renewal_fee_ngn ?? 1000).toLocaleString()}</strong></p>
+              <input type="text" required placeholder="Class Rep Full Name *" value={classRepName} onChange={(e) => setClassRepName(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm bg-white text-slate-900" />
+              <button type="submit" disabled={loading || selectedIds.length === 0} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold text-sm">Approve &amp; Activate ({selectedIds.length})</button>
             </form>
           </div>
         ) : activeTab === 'students' || activeTab === 'oversight' ? (
@@ -136,10 +141,10 @@ export default function AdminHubPage() {
             onReissue={async (adm) => { const r = await reissueLostCard(pin, adm); setBanner(r.success ? { type: 'ok', text: `Issued V${r.version} (${r.newToken})` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onAddLecturer={async (sId, name, dId, pPin) => { const r = await registerLecturerAccount(pin, sId, name, dId, pPin); setBanner(r.success ? { type: 'ok', text: `Lecturer ${sId} saved!` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onDeleteLecturer={async (id, name) => { const r = await deleteLecturerAccount(pin, id); setBanner(r.success ? { type: 'ok', text: `Removed ${name}` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
-            onSavePricing={async (c, rFee, sPct, dId, dPct) => { const r = await updateSystemPricing(pin, c, rFee, sPct, dId, dPct); setBanner(r.success ? { type: 'ok', text: 'Pricing & % locked!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
-            onSaveRolePins={async (sP, eP, dId, dP) => { const r = await updateRolePins(pin, sP, eP, dId, dP); setBanner(r.success ? { type: 'ok', text: 'Role & Chapter PINs updated!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
-            onNewSession={async (sess) => { const r = await startNewAcademicSession(pin, sess); setBanner(r.success ? { type: 'ok', text: `Rolled over to ${sess}! All QR cards reset to Unpaid for annual renewal.` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
-            onRotateTenure={async (ten) => { const r = await rotateExecutiveTenurePins(pin, ten); setBanner(r.success ? { type: 'ok', text: `Tenure rotated to ${ten}! New SUG PIN: ${r.newSugPin} & all Chapter PINs randomized.` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
+            onSavePricing={async (c, ren, rFee, sPct, repP, aId, aPct) => { const r = await updateSystemPricing(pin, c, ren, rFee, sPct, repP, aId, aPct); setBanner(r.success ? { type: 'ok', text: 'Agreed prices & percentages updated!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
+            onSaveRolePins={async (sP, eP, aId, aP) => { const r = await updateRolePins(pin, sP, eP, aId, aP); setBanner(r.success ? { type: 'ok', text: 'Role & Chapter PINs updated!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
+            onNewSession={async (sess) => { const r = await startNewAcademicSession(pin, sess); setBanner(r.success ? { type: 'ok', text: `Session ${sess} started! All cards frozen until renewed.` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
+            onRotateTenure={async (ten) => { const r = await rotateExecutiveTenurePins(pin, ten); setBanner(r.success ? { type: 'ok', text: `Tenure rotated to ${ten}! New SUG PIN: ${r.newSugPin}` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
             onSendPayout={async (p) => { const r = await createPayoutTransfer(pin, p); setBanner(r.success ? { type: 'ok', text: 'Transfer recorded as Pending Approval!' } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
           />
         )}

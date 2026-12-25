@@ -38,7 +38,11 @@ export async function fetchAdminDashboardData(pin: string) {
 
   return {
     authorized: true as const,
-    pricing: pricing || { card_fee_ngn: 1000, reissue_fee_ngn: 1000, sug_percentage: 10, sug_pin: '556677', exam_officer_pin: '224678', active_session: '2025/2026', active_tenure: '2025/2026 EXCO' },
+    pricing: pricing || {
+      card_fee_ngn: 1500, renewal_fee_ngn: 1000, reissue_fee_ngn: 1500,
+      sug_percentage: 15, class_rep_percentage: 5, sug_pin: '556677',
+      exam_officer_pin: '224678', active_session: '2025/2026', active_tenure: '2025/2026 EXCO',
+    },
     associations: associations || [],
     assocDepts: assocDepts || [],
     faculties: faculties || [],
@@ -52,14 +56,18 @@ export async function fetchAdminDashboardData(pin: string) {
 }
 
 export async function updateSystemPricing(
-  pin: string, cardFee: number, reissueFee: number, sugPct: number, assocId?: string, assocPct?: number
+  pin: string, cardFee: number, renewalFee: number, reissueFee: number,
+  sugPct: number, repPct: number, assocId?: string, assocPct?: number
 ) {
   if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
   const supabase = getSupabaseAdmin();
 
   const { error } = await supabase
     .from('system_pricing')
-    .update({ card_fee_ngn: cardFee, reissue_fee_ngn: reissueFee, sug_percentage: sugPct, updated_at: new Date().toISOString() })
+    .update({
+      card_fee_ngn: cardFee, renewal_fee_ngn: renewalFee, reissue_fee_ngn: reissueFee,
+      sug_percentage: sugPct, class_rep_percentage: repPct, updated_at: new Date().toISOString(),
+    })
     .eq('id', 1);
   if (error) return { success: false, error: error.message };
 
@@ -93,7 +101,7 @@ export async function startNewAcademicSession(pin: string, nextSessionLabel: str
 
   const { error } = await supabase
     .from('students')
-    .update({ payment_status: 'Unpaid', print_status: 'Unprinted' })
+    .update({ payment_status: 'Unpaid', is_returning: true })
     .eq('payment_status', 'Paid');
 
   if (error) return { success: false, error: error.message };
@@ -129,7 +137,7 @@ export async function approveClassRepBatch(input: {
   const [{ data: pricing }, { data: links }, { data: selectedStudents }] = await Promise.all([
     supabase.from('system_pricing').select('*').eq('id', 1).single(),
     supabase.from('association_departments').select('associations(percentage)').eq('department_id', input.departmentId),
-    supabase.from('students').select('id, admission_number, passport_url').in('id', input.studentIds),
+    supabase.from('students').select('id, admission_number, passport_url, is_returning').in('id', input.studentIds),
   ]);
 
   const missing = (selectedStudents || []).filter((s) => !s.passport_url);
@@ -137,13 +145,17 @@ export async function approveClassRepBatch(input: {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const totalAssocPct = (links || []).reduce((sum: number, l: any) => sum + Number(l.associations?.percentage || 0), 0);
+  const newFee = Number(pricing?.card_fee_ngn ?? 1500);
+  const renewalFee = Number(pricing?.renewal_fee_ngn ?? 1000);
 
-  const count = (selectedStudents || []).length;
-  const unitFee = Number(pricing?.card_fee_ngn || 0);
-  const gross = count * unitFee;
-  const sugCut = Math.round((gross * Number(pricing?.sug_percentage || 0)) / 100);
+  const newStudents = (selectedStudents || []).filter((s) => !s.is_returning);
+  const returningStudents = (selectedStudents || []).filter((s) => s.is_returning);
+
+  const gross = newStudents.length * newFee + returningStudents.length * renewalFee;
+  const sugCut = Math.round((gross * Number(pricing?.sug_percentage ?? 0)) / 100);
   const assocCut = Math.round((gross * totalAssocPct) / 100);
-  const net = gross - sugCut - assocCut;
+  const repBonus = Math.round((gross * Number(pricing?.class_rep_percentage ?? 0)) / 100);
+  const net = gross - sugCut - assocCut - repBonus;
   const batchCode = `BATCH-${Date.now().toString().slice(-6)}`;
 
   const { data: batchRecord, error: bErr } = await supabase
@@ -151,7 +163,7 @@ export async function approveClassRepBatch(input: {
     .insert({
       batch_code: batchCode, class_rep_name: input.classRepName.trim().toUpperCase(),
       faculty_id: input.facultyId, department_id: input.departmentId, level: input.level,
-      student_count: count, unit_fee_ngn: unitFee, gross_amount_ngn: gross,
+      student_count: (selectedStudents || []).length, unit_fee_ngn: newFee, gross_amount_ngn: gross,
       rep_commission_ngn: assocCut, sug_commission_ngn: sugCut, net_remitted_ngn: net,
       academic_session: pricing?.active_session || '2025/2026',
     })
@@ -159,8 +171,14 @@ export async function approveClassRepBatch(input: {
 
   if (bErr || !batchRecord) return { success: false, error: bErr?.message || 'Batch error' };
 
-  await supabase.from('students').update({ payment_status: 'Paid', print_status: 'Unprinted', remittance_batch_id: batchRecord.id }).in('id', input.studentIds);
-  return { success: true, batchCode, count };
+  if (newStudents.length > 0) {
+    await supabase.from('students').update({ payment_status: 'Paid', print_status: 'Unprinted', remittance_batch_id: batchRecord.id }).in('id', newStudents.map((s) => s.id));
+  }
+  if (returningStudents.length > 0) {
+    await supabase.from('students').update({ payment_status: 'Paid', print_status: 'Handed to Class Rep', remittance_batch_id: batchRecord.id }).in('id', returningStudents.map((s) => s.id));
+  }
+
+  return { success: true, batchCode, count: (selectedStudents || []).length, newCount: newStudents.length, renewalCount: returningStudents.length };
 }
 export async function updatePrintStatus(pin: string, studentIds: string[], nextStatus: 'Unprinted' | 'Printed & Bundled' | 'Handed to Class Rep') {
   if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized' };

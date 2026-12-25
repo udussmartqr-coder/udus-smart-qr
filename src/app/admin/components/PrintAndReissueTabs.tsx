@@ -17,7 +17,7 @@ interface Props {
   onReissue: (adm: string) => void;
   onAddLecturer: (staffId: string, fullName: string, deptId: string, personalPin: string) => void;
   onDeleteLecturer: (id: string, name: string) => void;
-  onSavePricing: (cardFee: number, reissueFee: number, sugPct: number, assocId: string, assocPct: number) => void;
+  onSavePricing: (cardFee: number, renewalFee: number, reissueFee: number, sugPct: number, repPct: number, assocId: string, assocPct: number) => void;
   onSaveRolePins: (sugPin: string, examPin: string, assocId: string, assocPin: string) => void;
   onNewSession: (nextSession: string) => void;
   onRotateTenure: (nextTenure: string) => void;
@@ -38,11 +38,13 @@ export function PrintAndReissueTabs({
   const [lecPin, setLecPin] = useState('');
 
   const defaultAssoc = data?.associations?.[0];
-  const [cardFee, setCardFee] = useState(String(data?.pricing?.card_fee_ngn ?? 1000));
-  const [reissueFee, setReissueFee] = useState(String(data?.pricing?.reissue_fee_ngn ?? 1000));
-  const [sugPct, setSugPct] = useState(String(data?.pricing?.sug_percentage ?? 10));
+  const [cardFee, setCardFee] = useState(String(data?.pricing?.card_fee_ngn ?? 1500));
+  const [renewalFee, setRenewalFee] = useState(String(data?.pricing?.renewal_fee_ngn ?? 1000));
+  const [reissueFee, setReissueFee] = useState(String(data?.pricing?.reissue_fee_ngn ?? 1500));
+  const [sugPct, setSugPct] = useState(String(data?.pricing?.sug_percentage ?? 15));
+  const [repPct, setRepPct] = useState(String(data?.pricing?.class_rep_percentage ?? 5));
   const [targetAssoc, setTargetAssoc] = useState(defaultAssoc?.id || '');
-  const [assocPct, setAssocPct] = useState(String(defaultAssoc?.percentage ?? 10));
+  const [assocPct, setAssocPct] = useState(String(defaultAssoc?.percentage ?? 15));
 
   const [sugPin, setSugPin] = useState(String(data?.pricing?.sug_pin ?? '556677'));
   const [examPin, setExamPin] = useState(String(data?.pricing?.exam_officer_pin ?? '224678'));
@@ -137,37 +139,41 @@ export function PrintAndReissueTabs({
           </form>
 
           <div className="bg-white p-5 rounded-xl border space-y-3 text-xs">
-            <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><RotateCcw className="w-4 h-4 text-amber-700" /> Annual Session Renewal &amp; Tenure Handover (Zero Data Loss)</h2>
-            <p className="text-slate-600">Current Session: <strong>{data?.pricing?.active_session}</strong> • Tenure: <strong>{data?.pricing?.active_tenure}</strong></p>
-            <form onSubmit={(e) => { e.preventDefault(); if (confirm(`Reset all Paid QR cards to Unpaid for ${nextSession}? Historical records remain intact.`)) { onNewSession(nextSession); setNextSession(''); } }} className="flex gap-2">
+            <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><RotateCcw className="w-4 h-4 text-amber-700" /> Annual Session Freeze &amp; Tenure Handover</h2>
+            <p className="text-slate-600">Session: <strong>{data?.pricing?.active_session}</strong> • Tenure: <strong>{data?.pricing?.active_tenure}</strong></p>
+            <form onSubmit={(e) => { e.preventDefault(); if (confirm(`Freeze all cards for ${nextSession}? Returning students reactivate upon renewal without reprinting.`)) { onNewSession(nextSession); setNextSession(''); } }} className="flex gap-2">
               <input type="text" required placeholder="New Session (e.g. 2026/2027)" value={nextSession} onChange={(e) => setNextSession(e.target.value)} className="flex-1 p-2 border rounded bg-white text-slate-900" />
-              <button type="submit" disabled={loading} className="px-3 py-2 bg-amber-600 text-white font-bold rounded-lg">Renew Session</button>
+              <button type="submit" disabled={loading} className="px-3 py-2 bg-amber-600 text-white font-bold rounded-lg">Start Session</button>
             </form>
-            <form onSubmit={(e) => { e.preventDefault(); if (confirm(`Reset all SUG & Association PINs for ${nextTenure}? Historical records remain intact.`)) { onRotateTenure(nextTenure); setNextTenure(''); } }} className="flex gap-2 pt-2 border-t">
+            <form onSubmit={(e) => { e.preventDefault(); if (confirm(`Reset all SUG & Association PINs for ${nextTenure}?`)) { onRotateTenure(nextTenure); setNextTenure(''); } }} className="flex gap-2 pt-2 border-t">
               <input type="text" required placeholder="New Tenure (e.g. 2026/2027 EXCO)" value={nextTenure} onChange={(e) => setNextTenure(e.target.value)} className="flex-1 p-2 border rounded bg-white text-slate-900" />
               <button type="submit" disabled={loading} className="px-3 py-2 bg-slate-900 text-white font-bold rounded-lg">Reset Exco PINs</button>
             </form>
           </div>
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <form onSubmit={(e) => { e.preventDefault(); onSavePricing(Number(cardFee), Number(reissueFee), Number(sugPct), targetAssoc || defaultAssoc?.id, Number(assocPct)); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
-            <h2 className="font-bold text-sm text-slate-900">Permanent Pricing &amp; Commission % (Admin Only)</h2>
+          <form onSubmit={(e) => { e.preventDefault(); onSavePricing(Number(cardFee), Number(renewalFee), Number(reissueFee), Number(sugPct), Number(repPct), targetAssoc || defaultAssoc?.id, Number(assocPct)); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
+            <h2 className="font-bold text-sm text-slate-900">Negotiated Fees &amp; Percentage Splits (Editable Anytime)</h2>
             <div className="grid grid-cols-3 gap-2">
-              <div><label className="font-bold text-slate-700">Card Fee (₦)</label><input type="number" required value={cardFee} onChange={(e) => setCardFee(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
-              <div><label className="font-bold text-slate-700">Reissue Fee (₦)</label><input type="number" required value={reissueFee} onChange={(e) => setReissueFee(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
+              <div><label className="font-bold text-slate-700">New Card (₦)</label><input type="number" required value={cardFee} onChange={(e) => setCardFee(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
+              <div><label className="font-bold text-slate-700">Renewal (₦)</label><input type="number" required value={renewalFee} onChange={(e) => setRenewalFee(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
+              <div><label className="font-bold text-slate-700">Reissue (₦)</label><input type="number" required value={reissueFee} onChange={(e) => setReissueFee(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
+            </div>
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t">
               <div><label className="font-bold text-slate-700">SUG Share (%)</label><input type="number" step="0.1" required value={sugPct} onChange={(e) => setSugPct(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
+              <div><label className="font-bold text-slate-700">Class Rep % (Via Assoc.)</label><input type="number" step="0.1" required value={repPct} onChange={(e) => setRepPct(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
             </div>
             <div className="grid grid-cols-3 gap-2 pt-2 border-t">
               <div className="col-span-2"><label className="font-bold text-slate-700">Association Chapter</label><select value={targetAssoc || defaultAssoc?.id || ''} onChange={(e) => { setTargetAssoc(e.target.value); const a = data?.associations?.find((x: { id: string }) => x.id === e.target.value); if (a) setAssocPct(String(a.percentage)); }} className="w-full mt-1 p-2 border rounded bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{(data?.associations || []).map((a: any) => <option key={a.id} value={a.id} className="bg-white text-slate-900">{a.code} — {a.name} ({a.percentage}%)</option>)}</select></div>
               <div><label className="font-bold text-slate-700">Chapter %</label><input type="number" step="0.1" required value={assocPct} onChange={(e) => setAssocPct(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
             </div>
-            <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Lock Permanent Pricing &amp; %</button>
+            <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Update Agreed Prices &amp; Percentages</button>
           </form>
 
           <form onSubmit={(e) => { e.preventDefault(); const aObj = data?.associations?.find((x: { id: string }) => x.id === (payAssoc || defaultAssoc?.id)); onSendPayout({ recipientType: payType, associationId: payAssoc || defaultAssoc?.id, recipientLabel: payType === 'SUG' ? 'UDUS SUG EXECUTIVE' : `${aObj?.code} (${aObj?.name})`, amount: Number(payAmount), bankName, accountNumber: acctNo, transactionRef: txRef }); setPayAmount(''); setTxRef(''); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
             <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><Send className="w-4 h-4 text-emerald-700" /> Send Payout &amp; Transaction Details</h2>
             <div className="grid grid-cols-2 gap-2">
-              <select value={payType} onChange={(e) => setPayType(e.target.value as 'SUG' | 'ASSOCIATION')} className="p-2 border rounded bg-white text-slate-900"><option value="SUG">SUG (School-Wide Share)</option><option value="ASSOCIATION">Association (NACOS, NIMELSSA...)</option></select>
+              <select value={payType} onChange={(e) => setPayType(e.target.value as 'SUG' | 'ASSOCIATION')} className="p-2 border rounded bg-white text-slate-900"><option value="SUG">SUG (School-Wide Share)</option><option value="ASSOCIATION">Association (+ Class Rep Share)</option></select>
               {payType === 'ASSOCIATION' && <select value={payAssoc || defaultAssoc?.id || ''} onChange={(e) => setPayAssoc(e.target.value)} className="p-2 border rounded bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{(data?.associations || []).map((a: any) => <option key={a.id} value={a.id} className="bg-white text-slate-900">{a.code}</option>)}</select>}
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -201,7 +207,7 @@ export function PrintAndReissueTabs({
     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
       <form onSubmit={(e) => { e.preventDefault(); onReissue(reissueAdm); setReissueAdm(''); }} className="bg-white p-5 rounded-xl border space-y-3">
         <h2 className="font-bold text-slate-900">Lost / Damaged Card Replacement</h2>
-        <p className="text-xs text-slate-500">Automatically billed at locked system reissue fee: <strong>₦{Number(data?.pricing?.reissue_fee_ngn || 0).toLocaleString()}</strong></p>
+        <p className="text-xs text-slate-500">Billed at current reissue fee: <strong>₦{Number(data?.pricing?.reissue_fee_ngn || 0).toLocaleString()}</strong></p>
         <input type="text" required placeholder="Student Admission Number" value={reissueAdm} onChange={(e) => setReissueAdm(e.target.value.toUpperCase())} className="w-full px-3 py-2 border rounded-xl font-mono text-sm uppercase bg-white text-slate-900" />
         <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-red-700 text-white font-bold text-sm">Revoke Old QR &amp; Reissue Card</button>
       </form>
