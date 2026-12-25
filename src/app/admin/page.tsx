@@ -1,0 +1,151 @@
+'use client';
+
+import React, { useState } from 'react';
+import {
+  verifyAdminPin,
+  fetchAdminDashboardData,
+  approveClassRepBatch,
+  updatePrintStatus,
+  reissueLostCard,
+} from './actions';
+import { PrintAndReissueTabs } from './components/PrintAndReissueTabs';
+import { Shield, Users, Printer, Receipt, RefreshCw, CheckSquare, Lock, Search } from 'lucide-react';
+
+export default function AdminHubPage() {
+  const [pin, setPin] = useState('');
+  const [authenticated, setAuthenticated] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState<'approve' | 'print' | 'ledger' | 'reissue'>('approve');
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [data, setData] = useState<any>(null);
+  const [filterDept, setFilterDept] = useState('');
+  const [filterLevel, setFilterLevel] = useState('100');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [pasteBox, setPasteBox] = useState('');
+  const [classRepName, setClassRepName] = useState('');
+  const [unitFee, setUnitFee] = useState('0');
+  const [repSplit, setRepSplit] = useState('0');
+  const [sugSplit, setSugSplit] = useState('0');
+  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  async function loadAll(adminPin: string) {
+    setLoading(true);
+    const res = await fetchAdminDashboardData(adminPin);
+    if (res.authorized) {
+      setAuthenticated(true);
+      setData(res);
+      if (!filterDept && res.departments.length > 0) setFilterDept(res.departments[0].id);
+    } else setBanner({ type: 'err', text: 'Invalid Admin Officer PIN.' });
+    setLoading(false);
+  }
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    if (await verifyAdminPin(pin)) await loadAll(pin);
+    else setBanner({ type: 'err', text: 'Access Denied: Incorrect PIN.' });
+  }
+
+  if (!authenticated) {
+    return (
+      <main className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
+        <form onSubmit={handleLogin} className="max-w-sm w-full bg-white rounded-2xl p-6 shadow-xl space-y-4">
+          <Lock className="w-8 h-8 text-emerald-700 mx-auto" />
+          <h1 className="text-lg font-bold text-center text-slate-900">UDUS Authorized Admin Hub</h1>
+          {banner && <p className="text-xs text-red-600 bg-red-50 p-2 rounded text-center">{banner.text}</p>}
+          <input type="password" required placeholder="••••••" value={pin} onChange={(e) => setPin(e.target.value)} className="w-full text-center text-2xl tracking-widest font-mono py-3 border rounded-xl text-slate-900" />
+          <button type="submit" disabled={loading} className="w-full py-3 rounded-xl bg-emerald-700 text-white font-bold text-sm">Unlock Admin Hub</button>
+        </form>
+      </main>
+    );
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const unpaid = (data?.students || []).filter((s: any) => s.payment_status === 'Unpaid' && s.department_id === filterDept && String(s.level) === filterLevel);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const paid = (data?.students || []).filter((s: any) => s.payment_status === 'Paid' && s.department_id === filterDept && String(s.level) === filterLevel);
+
+  async function handleApprove(e: React.FormEvent) {
+    e.preventDefault();
+    const deptObj = data.departments.find((d: { id: string }) => d.id === filterDept);
+    setLoading(true);
+    const res = await approveClassRepBatch({
+      pin, studentIds: selectedIds, classRepName, classRepPhone: '', facultyId: deptObj.faculty_id,
+      departmentId: filterDept, level: Number(filterLevel), unitFee: Number(unitFee) || 0,
+      repCommissionPerCard: Number(repSplit) || 0, sugCommissionPerCard: Number(sugSplit) || 0,
+    });
+    setBanner(res.success ? { type: 'ok', text: `Batch ${res.batchCode} approved (${res.count} cards)!` } : { type: 'err', text: res.error || 'Failed' });
+    if (res.success) { setSelectedIds([]); setPasteBox(''); await loadAll(pin); }
+    setLoading(false);
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-100 pb-12">
+      <header className="bg-emerald-900 text-white px-6 py-4 shadow">
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-2"><Shield className="w-6 h-6 text-emerald-300" /><h1 className="font-bold text-lg">UDUS Authorized Admin Hub</h1></div>
+          <div className="flex flex-wrap gap-2 text-xs font-semibold">
+            <button onClick={() => setActiveTab('approve')} className={`px-3 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'approve' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Users className="w-4 h-4" /> Approval</button>
+            <button onClick={() => setActiveTab('print')} className={`px-3 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'print' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Printer className="w-4 h-4" /> A4 Print</button>
+            <button onClick={() => setActiveTab('ledger')} className={`px-3 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'ledger' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Receipt className="w-4 h-4" /> Ledger</button>
+            <button onClick={() => setActiveTab('reissue')} className={`px-3 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'reissue' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><RefreshCw className="w-4 h-4" /> Reissue</button>
+          </div>
+        </div>
+      </header>
+      <div className="max-w-6xl mx-auto px-4 mt-6 space-y-6">
+        {banner && <div className={`p-3.5 rounded-xl text-sm font-medium border ${banner.type === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-700'}`}>{banner.text}</div>}
+        {(activeTab === 'approve' || activeTab === 'print') && (
+          <div className="bg-white p-4 rounded-xl border flex flex-wrap gap-4">
+            <select value={filterDept} onChange={(e) => { setFilterDept(e.target.value); setSelectedIds([]); }} className="flex-1 px-3 py-2 border rounded-lg text-sm text-slate-900">
+              {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+              {data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
+            </select>
+            <select value={filterLevel} onChange={(e) => { setFilterLevel(e.target.value); setSelectedIds([]); }} className="w-40 px-3 py-2 border rounded-lg text-sm text-slate-900">
+              {[100, 200, 300, 400, 500].map((l) => <option key={l} value={l}>{l} Level</option>)}
+            </select>
+          </div>
+        )}
+        {activeTab === 'approve' ? (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-2 bg-white p-5 rounded-xl border space-y-4">
+              <div className="flex justify-between"><h2 className="font-bold text-slate-900">Unpaid ({unpaid.length})</h2>
+                {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+                <button type="button" onClick={() => setSelectedIds(unpaid.map((s: any) => s.id))} className="text-xs text-emerald-700 font-bold">Select All</button>
+              </div>
+              <div className="flex gap-2">
+                <textarea rows={2} placeholder="Paste Admission Numbers..." value={pasteBox} onChange={(e) => setPasteBox(e.target.value)} className="flex-1 text-xs font-mono p-2 border rounded-lg text-slate-900" />
+                {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+                <button type="button" onClick={() => { const t = pasteBox.toUpperCase().split(/[\s,;\n]+/); setSelectedIds(unpaid.filter((s: any) => t.includes(s.admission_number)).map((s: any) => s.id)); }} className="px-3 bg-slate-800 text-white text-xs rounded-lg flex items-center gap-1"><Search className="w-3.5 h-3.5" /> Match</button>
+              </div>
+              <div className="divide-y max-h-80 overflow-y-auto">
+                {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+                {unpaid.map((s: any) => (
+                  <label key={s.id} className="flex items-center gap-3 py-2 text-sm cursor-pointer">
+                    <input type="checkbox" checked={selectedIds.includes(s.id)} onChange={() => setSelectedIds((p) => p.includes(s.id) ? p.filter((x) => x !== s.id) : [...p, s.id])} />
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={s.passport_url} alt="" className="w-8 h-9 object-cover rounded border" />
+                    <div><p className="font-semibold text-slate-900">{s.full_name}</p><p className="text-xs font-mono text-slate-500">{s.admission_number} • Ref: {s.reference_code}</p></div>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <form onSubmit={handleApprove} className="bg-white p-5 rounded-xl border space-y-3 h-fit">
+              <h3 className="font-bold text-slate-900 flex items-center gap-1.5"><CheckSquare className="w-4 h-4 text-emerald-700" /> Batch ({selectedIds.length})</h3>
+              <input type="text" required placeholder="Class Rep Full Name *" value={classRepName} onChange={(e) => setClassRepName(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm text-slate-900" />
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                <input type="number" min="0" placeholder="Fee ₦" value={unitFee} onChange={(e) => setUnitFee(e.target.value)} className="p-2 border rounded text-slate-900" />
+                <input type="number" min="0" placeholder="Rep ₦" value={repSplit} onChange={(e) => setRepSplit(e.target.value)} className="p-2 border rounded text-slate-900" />
+                <input type="number" min="0" placeholder="SUG ₦" value={sugSplit} onChange={(e) => setSugSplit(e.target.value)} className="p-2 border rounded text-slate-900" />
+              </div>
+              <button type="submit" disabled={loading || selectedIds.length === 0} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold text-sm">Approve &amp; Queue ({selectedIds.length})</button>
+            </form>
+          </div>
+        ) : (
+          <PrintAndReissueTabs
+            activeTab={activeTab} data={data} paidFiltered={paid} filterDept={filterDept} filterLevel={filterLevel} pin={pin} loading={loading}
+            onStatusChange={async (ids, next) => { await updatePrintStatus(pin, ids, next); await loadAll(pin); }}
+            onReissue={async (adm, fee) => { const r = await reissueLostCard(pin, adm, fee); setBanner(r.success ? { type: 'ok', text: `Issued V${r.version} (${r.newToken})` } : { type: 'err', text: r.error || 'Failed' }); await loadAll(pin); }}
+          />
+        )}
+      </div>
+    </main>
+  );
+}
