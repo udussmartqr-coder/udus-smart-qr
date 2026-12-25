@@ -2,7 +2,7 @@
 
 import { getSupabaseAdmin } from '@/lib/supabase';
 
-const FLW_BASE = ['https:/', 'https://flutterwave.com', 'v3'].join('/');
+const FLW_BASE = 'https://flutterwave.com';
 
 export async function initializeStudentFlutterwavePayment(admissionNumber: string, redirectUrl: string) {
   try {
@@ -61,13 +61,22 @@ export async function initializeStudentFlutterwavePayment(admissionNumber: strin
 
     const res = await fetch(`${FLW_BASE}/payments`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${secretKey}`, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'User-Agent': 'UDUS-Smart-QR/1.0',
+      },
       body: JSON.stringify(payload),
     });
 
     const rawText = await res.text();
     let json;
-    try { json = JSON.parse(rawText); } catch { return { success: false as const, error: `Gateway error (${res.status}): Invalid response` }; }
+    try {
+      json = JSON.parse(rawText);
+    } catch {
+      return { success: false as const, error: `Gateway error (${res.status}): Invalid response` };
+    }
 
     if (json.status !== 'success' || !json.data?.link) {
       return { success: false as const, error: json.message || 'Could not initialize Flutterwave checkout.' };
@@ -86,7 +95,11 @@ export async function verifyFlutterwaveTransaction(transactionId: string, txRef:
     if (!secretKey) return { success: false as const, error: 'Gateway key missing.' };
 
     const res = await fetch(`${FLW_BASE}/transactions/${encodeURIComponent(transactionId)}/verify`, {
-      headers: { Authorization: `Bearer ${secretKey}` },
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        Accept: 'application/json',
+        'User-Agent': 'UDUS-Smart-QR/1.0',
+      },
     });
     const json = await res.json();
 
