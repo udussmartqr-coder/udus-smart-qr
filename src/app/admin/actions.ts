@@ -281,3 +281,25 @@ export async function adminForceCloseSession(pin: string, sessionId: string) {
   const { error } = await supabase.from('lecture_sessions').update({ is_active: false }).eq('id', sessionId);
   return error ? { success: false, error: error.message } : { success: true };
 }
+export async function updateFlutterwaveSubaccounts(
+  pin: string,
+  sugSubaccount: string,
+  assocId?: string,
+  assocSubaccount?: string
+) {
+  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
+  const supabase = getSupabaseAdmin();
+
+  await supabase
+    .from('system_pricing')
+    .update({ flw_sug_subaccount: sugSubaccount.trim() || null })
+    .eq('id', 1);
+
+  if (assocId) {
+    await supabase
+      .from('associations')
+      .update({ flw_subaccount_id: assocSubaccount?.trim() || null })
+      .eq('id', assocId);
+  }
+  return { success: true };
+}

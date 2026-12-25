@@ -1,364 +1,192 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { supabase } from '@/lib/supabase';
-import { compressPassportPhoto } from '@/utils/compressImage';
-import { registerStudent, RegisterResult } from './actions';
-import {
-  Camera,
-  CheckCircle2,
-  AlertCircle,
-  Loader2,
-  ShieldCheck,
-  UserCheck,
-} from 'lucide-react';
+import { createClient } from '@supabase/supabase-js';
+import { registerStudent } from './actions';
+import { initializeStudentFlutterwavePayment, verifyFlutterwaveTransaction } from './paymentActions';
+import { CheckCircle2, CreditCard, Loader2, Upload, UserCheck } from 'lucide-react';
 
-interface Faculty {
-  id: string;
-  code: string;
-  name: string;
-}
+const supabaseClient = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL || '',
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
+);
 
-interface Department {
-  id: string;
-  faculty_id: string;
-  code: string;
-  name: string;
+async function compressPhoto(file: File): Promise<File> {
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement('canvas');
+  canvas.width = 300;
+  canvas.height = 350;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return file;
+  ctx.drawImage(bitmap, 0, 0, 300, 350);
+  return new Promise((resolve) => {
+    canvas.toBlob(
+      (blob) => resolve(blob ? new File([blob], 'passport.webp', { type: 'image/webp' }) : file),
+      'image/webp',
+      0.78
+    );
+  });
 }
 
 export default function RegisterPage() {
-  const [faculties, setFaculties] = useState<Faculty[]>([]);
-  const [departments, setDepartments] = useState<Department[]>([]);
+  const [faculties, setFaculties] = useState<{ id: string; code: string; name: string }[]>([]);
+  const [departments, setDepartments] = useState<{ id: string; faculty_id: string; code: string; name: string }[]>([]);
   const [selectedFaculty, setSelectedFaculty] = useState('');
-  const [selectedDepartment, setSelectedDepartment] = useState('');
-  const [level, setLevel] = useState('100');
-  const [fullName, setFullName] = useState('');
+  const [departmentId, setDepartmentId] = useState('');
   const [admissionNumber, setAdmissionNumber] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [level, setLevel] = useState('100');
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [compressedFile, setCompressedFile] = useState<File | null>(null);
 
-  const [compressedPhoto, setCompressedPhoto] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [photoSizeKb, setPhotoSizeKb] = useState<number | null>(null);
-  const [compressing, setCompressing] = useState(false);
-
+  const [renewAdm, setRenewAdm] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [payingOnline, setPayingOnline] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [receipt, setReceipt] = useState<RegisterResult['data'] | null>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [result, setResult] = useState<any>(null);
+  const [verifiedBanner, setVerifiedBanner] = useState<string | null>(null);
 
   useEffect(() => {
-    async function loadAcademicData() {
-      const [{ data: facData }, { data: deptData }] = await Promise.all([
-        supabase.from('faculties').select('*').order('name'),
-        supabase.from('departments').select('*').order('name'),
-      ]);
+    Promise.all([
+      supabaseClient.from('faculties').select('id, code, name').order('name'),
+      supabaseClient.from('departments').select('id, faculty_id, code, name').order('name'),
+    ]).then(([fRes, dRes]) => {
+      setFaculties(fRes.data || []);
+      setDepartments(dRes.data || []);
+    });
 
-      if (facData && facData.length > 0) {
-        setFaculties(facData);
-        setSelectedFaculty(facData[0].id);
-      }
-      if (deptData) {
-        setDepartments(deptData);
-      }
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get('status');
+    const txId = params.get('transaction_id');
+    const txRef = params.get('tx_ref');
+    if (status === 'successful' && txId && txRef) {
+      verifyFlutterwaveTransaction(txId, txRef).then((res) => {
+        if (res.success) {
+          setVerifiedBanner(`Payment Confirmed for ${res.studentName} (${res.admissionNumber})! Your QR ID is now ACTIVE.`);
+          window.history.replaceState({}, '', '/register');
+        } else {
+          setError(res.error || 'Payment verification failed.');
+        }
+      });
     }
-    loadAcademicData();
   }, []);
 
-  const filteredDepartments = departments.filter(
-    (d) => d.faculty_id === selectedFaculty
-  );
+  async function handleStartOnlinePay(admNo: string) {
+    setError(null);
+    setPayingOnline(true);
+    const redirectUrl = `${window.location.origin}/register`;
+    const res = await initializeStudentFlutterwavePayment(admNo, redirectUrl);
+    if (!res.success) {
+      setError(res.error || 'Could not start payment.');
+      setPayingOnline(false);
+      return;
+    }
+    window.location.href = res.paymentLink;
+  }
   async function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
     setError(null);
     const file = e.target.files?.[0];
     if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-      setError('Please select a valid image file (JPG, PNG, or WebP).');
-      return;
-    }
-
-    try {
-      setCompressing(true);
-      const webpFile = await compressPassportPhoto(file);
-      setCompressedPhoto(webpFile);
-      setPhotoSizeKb(Math.round(webpFile.size / 1024));
-
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(URL.createObjectURL(webpFile));
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to process photo.');
-    } finally {
-      setCompressing(false);
-    }
+    const processed = await compressPhoto(file);
+    setCompressedFile(processed);
+    setPhotoPreview(URL.createObjectURL(processed));
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-
-    if (!compressedPhoto) {
-      setError('Please snap or upload your passport photograph before submitting.');
+    if (!compressedFile) {
+      setError('Passport photo is mandatory before registration.');
       return;
     }
-
     setSubmitting(true);
-    try {
-      const formData = new FormData();
-      formData.append('fullName', fullName);
-      formData.append('admissionNumber', admissionNumber);
-      formData.append('facultyId', selectedFaculty);
-      formData.append('departmentId', selectedDepartment);
-      formData.append('level', level);
-      formData.append('photo', compressedPhoto);
+    const formData = new FormData();
+    formData.append('admissionNumber', admissionNumber);
+    formData.append('fullName', fullName);
+    formData.append('facultyId', selectedFaculty);
+    formData.append('departmentId', departmentId);
+    formData.append('level', level);
+    formData.append('passport', compressedFile);
 
-      const res = await registerStudent(formData);
-      if (!res.success) {
-        setError(res.error || 'Registration failed.');
-      } else if (res.data) {
-        setReceipt(res.data);
-      }
-    } catch {
-      setError('Network error. Please check your connection and try again.');
-    } finally {
-      setSubmitting(false);
+    const response = await registerStudent(formData);
+    setSubmitting(false);
+    if (!response.success) {
+      setError(response.error || 'Registration failed.');
+      return;
     }
+    setResult(response);
   }
-  if (receipt) {
+
+  const filteredDepts = departments.filter((d) => d.faculty_id === selectedFaculty);
+
+  if (result && result.success) {
     return (
-      <main className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-2xl shadow-lg border border-emerald-100 p-6 text-center space-y-5">
-          <div className="w-16 h-16 bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center mx-auto">
-            <CheckCircle2 className="w-9 h-9" />
+      <main className="min-h-screen bg-slate-50 py-10 px-4">
+        <div className="max-w-md mx-auto bg-white rounded-2xl shadow-md border border-emerald-200 p-6 text-center space-y-4">
+          <CheckCircle2 className="w-12 h-12 text-emerald-700 mx-auto" />
+          <h1 className="text-xl font-bold text-slate-900">Registration Recorded</h1>
+          <p className="text-xs text-slate-600">{result.fullName} • {result.admissionNumber}</p>
+
+          <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-4 space-y-2">
+            <p className="text-xs font-bold text-emerald-900">Option 1: Pay Online Now (Instant Activation)</p>
+            <button type="button" disabled={payingOnline} onClick={() => handleStartOnlinePay(result.admissionNumber)} className="w-full py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm flex items-center justify-center gap-2">
+              <CreditCard className="w-4 h-4" /> {payingOnline ? 'Connecting to Flutterwave...' : 'Pay Online via Flutterwave'}
+            </button>
           </div>
 
-          <div>
-            <span className="inline-block px-3 py-1 text-xs font-semibold bg-emerald-50 text-emerald-700 rounded-full mb-2">
-              UDUS SMART QR REGISTRY
-            </span>
-            <h1 className="text-2xl font-bold text-slate-900">Registration Complete!</h1>
-            <p className="text-sm text-slate-600 mt-1">
-              Your Smart ID Card profile has been queued. Save your reference code below.
-            </p>
+          <div className="bg-slate-50 border rounded-xl p-4">
+            <p className="text-xs uppercase tracking-wider text-slate-500 font-semibold">Option 2: Pay via Class Rep (Ref Code)</p>
+            <p className="text-3xl font-mono font-extrabold text-slate-900 tracking-widest mt-1">{result.referenceCode}</p>
+            <p className="text-[11px] text-slate-500 mt-1">Give your Admission Number &amp; Ref Code to your Class Rep for batch remittance.</p>
           </div>
-
-          <div className="bg-slate-900 text-white rounded-xl p-5">
-            <p className="text-xs uppercase tracking-wider text-slate-400">
-              5-Digit Payment Reference Code
-            </p>
-            <p className="text-4xl font-mono font-extrabold tracking-widest text-emerald-400 mt-1">
-              {receipt.referenceCode}
-            </p>
-            <p className="text-xs text-slate-300 mt-2">
-              Present this code at the Faculty / Departmental desk to activate your ID card print.
-            </p>
-          </div>
-
-          <div className="bg-slate-50 rounded-xl p-4 text-left text-sm space-y-2 border border-slate-200">
-            <div className="flex justify-between">
-              <span className="text-slate-500">Full Name:</span>
-              <span className="font-semibold text-slate-900">{receipt.fullName}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Admission No:</span>
-              <span className="font-mono font-semibold text-slate-900">{receipt.admissionNumber}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Department:</span>
-              <span className="font-semibold text-slate-900">{receipt.departmentName}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Level:</span>
-              <span className="font-semibold text-slate-900">{receipt.level} Level</span>
-            </div>
-          </div>
-
-          <button
-            onClick={() => window.location.reload()}
-            className="w-full py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm transition"
-          >
-            Register Another Student
-          </button>
+          <button type="button" onClick={() => { setResult(null); setAdmissionNumber(''); setFullName(''); setPhotoPreview(null); setCompressedFile(null); }} className="w-full py-2.5 rounded-xl bg-slate-800 text-white text-xs font-semibold">Register Another Student</button>
         </div>
       </main>
     );
   }
+
   return (
     <main className="min-h-screen bg-slate-50 py-8 px-4">
-      <div className="max-w-lg mx-auto bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-        <div className="bg-emerald-800 text-white px-6 py-5">
-          <div className="flex items-center gap-2 text-emerald-200 text-xs font-semibold uppercase tracking-wider">
-            <ShieldCheck className="w-4 h-4" />
-            <span>Usmanu Danfodiyo University, Sokoto</span>
+      <div className="max-w-lg mx-auto space-y-5">
+        {verifiedBanner && <div className="p-4 rounded-xl bg-emerald-100 border border-emerald-400 text-emerald-950 text-sm font-bold text-center">{verifiedBanner}</div>}
+        {error && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium">{error}</div>}
+
+        <div className="bg-white rounded-2xl shadow-sm border p-5 space-y-3">
+          <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5"><CreditCard className="w-4 h-4 text-emerald-700" /> Already Registered? Pay Online / Renew Session</h2>
+          <div className="flex gap-2">
+            <input type="text" placeholder="Enter Admission Number (e.g. 2210204015)" value={renewAdm} onChange={(e) => setRenewAdm(e.target.value.toUpperCase())} className="flex-1 px-3 py-2 border rounded-xl font-mono text-xs uppercase bg-white text-slate-900" />
+            <button type="button" disabled={payingOnline || !renewAdm.trim()} onClick={() => handleStartOnlinePay(renewAdm)} className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold shrink-0">
+              {payingOnline ? 'Loading...' : 'Pay Now'}
+            </button>
           </div>
-          <h1 className="text-xl font-bold mt-1">Smart QR Student Registration</h1>
-          <p className="text-emerald-100 text-xs mt-1">
-            Official biometric &amp; QR attendance enrollment portal (FPCS Pilot)
-          </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          {error && (
-            <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2.5 text-red-700 text-sm">
-              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-1">
-              Full Name (Surname First) *
-            </label>
-            <input
-              type="text"
-              required
-              placeholder="e.g. MUSA IBRAHIM SANI"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value.toUpperCase())}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-slate-900 uppercase font-medium focus:ring-2 focus:ring-emerald-600 outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-1">
-              Admission Number *
-            </label>
-            <input
-              type="text"
-              required
-              placeholder="e.g. 2510104088"
-              value={admissionNumber}
-              onChange={(e) => setAdmissionNumber(e.target.value.toUpperCase())}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-slate-900 font-mono uppercase focus:ring-2 focus:ring-emerald-600 outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-1">
-              Faculty *
-            </label>
-            <select
-              required
-              value={selectedFaculty}
-              onChange={(e) => {
-                setSelectedFaculty(e.target.value);
-                setSelectedDepartment('');
-              }}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-slate-900 bg-white focus:ring-2 focus:ring-emerald-600 outline-none"
-            >
-              {faculties.map((fac) => (
-                <option key={fac.id} value={fac.id}>
-                  {fac.name} ({fac.code})
-                </option>
-              ))}
+        <div className="bg-white rounded-2xl shadow-sm border p-6 space-y-4">
+          <div className="border-b pb-3"><h1 className="text-lg font-bold text-slate-900">New Student QR ID Enrollment</h1><p className="text-xs text-slate-500">Usmanu Danfodiyo University, Sokoto</p></div>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <input type="text" required placeholder="Admission Number (e.g. 2210204015)" value={admissionNumber} onChange={(e) => setAdmissionNumber(e.target.value.toUpperCase())} className="w-full px-3.5 py-2.5 border rounded-xl text-sm font-mono uppercase bg-white text-slate-900" />
+            <input type="text" required placeholder="Full Name (Surname First)" value={fullName} onChange={(e) => setFullName(e.target.value.toUpperCase())} className="w-full px-3.5 py-2.5 border rounded-xl text-sm uppercase bg-white text-slate-900" />
+            <select required value={selectedFaculty} onChange={(e) => { setSelectedFaculty(e.target.value); setDepartmentId(''); }} className="w-full px-3.5 py-2.5 border rounded-xl text-sm bg-white text-slate-900">
+              <option value="">-- Choose Faculty --</option>
+              {faculties.map((f) => <option key={f.id} value={f.id}>{f.name} ({f.code})</option>)}
             </select>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="sm:col-span-2">
-              <label className="block text-sm font-semibold text-slate-700 mb-1">
-                Department *
-              </label>
-              <select
-                required
-                value={selectedDepartment}
-                onChange={(e) => setSelectedDepartment(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-slate-900 bg-white focus:ring-2 focus:ring-emerald-600 outline-none"
-              >
-                <option value="">-- Select Department --</option>
-                {filteredDepartments.map((dept) => (
-                  <option key={dept.id} value={dept.id}>
-                    {dept.name} ({dept.code})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1">
-                Level *
-              </label>
-              <select
-                required
-                value={level}
-                onChange={(e) => setLevel(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-slate-900 bg-white focus:ring-2 focus:ring-emerald-600 outline-none"
-              >
-                <option value="100">100 Level</option>
-                <option value="200">200 Level</option>
-                <option value="300">300 Level</option>
-                <option value="400">400 Level</option>
-                <option value="500">500 Level</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-1">
-              Passport Photograph (Clear Face Selfie) *
+            <select required disabled={!selectedFaculty} value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className="w-full px-3.5 py-2.5 border rounded-xl text-sm bg-white text-slate-900 disabled:bg-slate-100">
+              <option value="">-- Choose Department --</option>
+              {filteredDepts.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
+            </select>
+            <select value={level} onChange={(e) => setLevel(e.target.value)} className="w-full px-3.5 py-2.5 border rounded-xl text-sm bg-white text-slate-900">
+              {[100, 200, 300, 400, 500].map((lvl) => <option key={lvl} value={lvl}>{lvl} Level</option>)}
+            </select>
+            <label className="flex flex-col items-center justify-center border-2 border-dashed border-emerald-400 rounded-xl p-4 cursor-pointer bg-emerald-50/40">
+              {photoPreview ? (/* eslint-disable-next-line @next/next/no-img-element */ <img src={photoPreview} alt="Preview" className="w-24 h-28 object-cover rounded-lg border" />) : (<><Upload className="w-6 h-6 text-emerald-700 mb-1" /><span className="text-xs font-medium text-emerald-900">Upload Passport Photo (Mandatory)</span></>)}
+              <input type="file" accept="image/*" required onChange={handlePhotoChange} className="hidden" />
             </label>
-            <div className="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center bg-slate-50">
-              {previewUrl ? (
-                <div className="space-y-2">
-                  <img
-                    src={previewUrl}
-                    alt="Passport preview"
-                    className="w-[150px] h-[175px] object-cover mx-auto rounded-lg border border-slate-300 shadow-sm"
-                  />
-                  <p className="text-xs font-medium text-emerald-700">
-                    Optimized: 300×350 px WebP ({photoSizeKb} KB)
-                  </p>
-                </div>
-              ) : (
-                <div className="py-4 space-y-1">
-                  <Camera className="w-8 h-8 text-slate-400 mx-auto" />
-                  <p className="text-sm font-medium text-slate-700">
-                    Tap to take a selfie or upload a passport photo
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Plain background, face clearly visible (auto-compressed)
-                  </p>
-                </div>
-              )}
-
-              <label className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer">
-                {compressing ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Compressing...
-                  </>
-                ) : (
-                  <>
-                    <Camera className="w-4 h-4" />
-                    {previewUrl ? 'Retake / Change Photo' : 'Capture or Select Photo'}
-                  </>
-                )}
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="user"
-                  onChange={handlePhotoChange}
-                  className="hidden"
-                />
-              </label>
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={submitting || compressing}
-            className="w-full py-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-400 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition"
-          >
-            {submitting ? (
-              <>
-                <Loader2 className="w-5 h-5 animate-spin" />
-                Registering Student...
-              </>
-            ) : (
-              <>
-                <UserCheck className="w-5 h-5" />
-                Complete Registration
-              </>
-            )}
-          </button>
-        </form>
+            <button type="submit" disabled={submitting} className="w-full py-3 rounded-xl bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-2">
+              {submitting ? <><Loader2 className="w-4 h-4 animate-spin" /> Processing...</> : <><UserCheck className="w-4 h-4" /> Complete Enrollment</>}
+            </button>
+          </form>
+        </div>
       </div>
     </main>
   );
