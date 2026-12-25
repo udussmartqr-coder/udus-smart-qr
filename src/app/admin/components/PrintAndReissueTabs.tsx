@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Printer } from 'lucide-react';
+import { Printer, Pencil, Trash2 } from 'lucide-react';
 
 interface Props {
   activeTab: 'print' | 'ledger' | 'reissue' | 'lecturers';
@@ -16,10 +16,11 @@ interface Props {
   onStatusChange: (ids: string[], next: 'Printed & Bundled' | 'Handed to Class Rep') => void;
   onReissue: (adm: string, fee: number) => void;
   onAddLecturer: (staffId: string, fullName: string, deptId: string, personalPin: string) => void;
+  onDeleteLecturer: (id: string, name: string) => void;
 }
 
 export function PrintAndReissueTabs({
-  activeTab, data, paidFiltered, filterDept, filterLevel, pin, loading, onStatusChange, onReissue, onAddLecturer,
+  activeTab, data, paidFiltered, filterDept, filterLevel, pin, loading, onStatusChange, onReissue, onAddLecturer, onDeleteLecturer,
 }: Props) {
   const [reissueAdm, setReissueAdm] = useState('');
   const [reissueFee, setReissueFee] = useState('0');
@@ -32,15 +33,14 @@ export function PrintAndReissueTabs({
     return (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <form onSubmit={(e) => { e.preventDefault(); onAddLecturer(staffId, lecName, lecDept || filterDept, lecPin); setStaffId(''); setLecName(''); setLecPin(''); }} className="bg-white p-5 rounded-xl border space-y-3">
-          <h2 className="font-bold text-slate-900">Issue Lecturer Staff ID &amp; Personal PIN</h2>
-          <p className="text-xs text-slate-500">Co-lecturers teaching the same course each receive their own PIN and automatically share course attendance totals.</p>
+          <h2 className="font-bold text-slate-900">Issue / Edit Lecturer Staff ID &amp; PIN</h2>
           <input type="text" required placeholder="Staff ID (e.g. UDUS-LEC-02)" value={staffId} onChange={(e) => setStaffId(e.target.value.toUpperCase())} className="w-full px-3 py-2 border rounded-lg font-mono text-sm uppercase text-slate-900" />
-          <input type="text" required placeholder="Lecturer Full Name (e.g. DR. MUSA BELLO)" value={lecName} onChange={(e) => setLecName(e.target.value.toUpperCase())} className="w-full px-3 py-2 border rounded-lg text-sm uppercase text-slate-900" />
+          <input type="text" required placeholder="Lecturer Full Name" value={lecName} onChange={(e) => setLecName(e.target.value.toUpperCase())} className="w-full px-3 py-2 border rounded-lg text-sm uppercase text-slate-900" />
           <select value={lecDept || filterDept} onChange={(e) => setLecDept(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm text-slate-900">
             {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
           </select>
-          <input type="text" required maxLength={6} pattern="\d{6}" placeholder="6-Digit Personal PIN (e.g. 445566)" value={lecPin} onChange={(e) => setLecPin(e.target.value)} className="w-full px-3 py-2 border rounded-lg font-mono text-sm text-slate-900" />
+          <input type="text" required maxLength={6} pattern="\d{6}" placeholder="6-Digit Personal PIN" value={lecPin} onChange={(e) => setLecPin(e.target.value)} className="w-full px-3 py-2 border rounded-lg font-mono text-sm text-slate-900" />
           <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold text-sm">Save / Update Lecturer PIN</button>
         </form>
         <div className="bg-white p-5 rounded-xl border space-y-2">
@@ -48,9 +48,12 @@ export function PrintAndReissueTabs({
           <div className="divide-y max-h-72 overflow-y-auto text-xs">
             {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
             {(data?.lecturers || []).map((l: any) => (
-              <div key={l.id} className="py-2 flex justify-between items-center">
-                <div><p className="font-bold text-slate-900">{l.full_name}</p><p className="font-mono text-slate-500">{l.staff_id} • {l.departments?.code || 'UDUS'}</p></div>
-                <span className="font-mono bg-slate-100 px-2 py-1 rounded text-slate-700 font-bold">PIN: {l.personal_pin}</span>
+              <div key={l.id} className="py-2 flex justify-between items-center gap-2">
+                <div><p className="font-bold text-slate-900">{l.full_name}</p><p className="font-mono text-slate-500">{l.staff_id} • PIN: {l.personal_pin}</p></div>
+                <div className="flex gap-1">
+                  <button type="button" onClick={() => { setStaffId(l.staff_id); setLecName(l.full_name); setLecDept(l.department_id || filterDept); setLecPin(l.personal_pin); }} className="px-2 py-1 rounded bg-slate-100 text-slate-800 font-bold flex items-center gap-1"><Pencil className="w-3 h-3" /> Edit</button>
+                  <button type="button" onClick={() => { if (confirm(`Remove lecturer ${l.full_name}?`)) onDeleteLecturer(l.id, l.full_name); }} className="px-2 py-1 rounded bg-red-100 text-red-700 font-bold flex items-center gap-1"><Trash2 className="w-3 h-3" /> Remove</button>
+                </div>
               </div>
             ))}
           </div>

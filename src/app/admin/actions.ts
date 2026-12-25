@@ -275,3 +275,61 @@ export async function registerLecturerAccount(
   if (error) return { success: false, error: error.message };
   return { success: true };
 }
+export async function deleteLecturerAccount(pin: string, lecturerId: string) {
+  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from('lecturers').delete().eq('id', lecturerId);
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function updateStudentRecord(
+  pin: string,
+  studentId: string,
+  updates: { full_name: string; admission_number: string; department_id: string; level: number; payment_status: 'Paid' | 'Unpaid' }
+) {
+  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase
+    .from('students')
+    .update({
+      full_name: updates.full_name.trim().toUpperCase(),
+      admission_number: updates.admission_number.trim().toUpperCase(),
+      department_id: updates.department_id,
+      level: Number(updates.level),
+      payment_status: updates.payment_status,
+    })
+    .eq('id', studentId);
+
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function deleteStudentRecord(pin: string, studentId: string) {
+  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from('students').delete().eq('id', studentId);
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function fetchAllSessionsAdmin(pin: string) {
+  if (!(await verifyAdminPin(pin))) return { success: false as const, error: 'Unauthorized Admin PIN.' };
+  const supabase = getSupabaseAdmin();
+  const { data: sessions, error } = await supabase
+    .from('lecture_sessions')
+    .select('id, course_code, course_title, lecturer_name, session_pin, is_active, created_at, lecturers(staff_id)')
+    .order('created_at', { ascending: false })
+    .limit(100);
+
+  if (error) return { success: false as const, error: error.message };
+  return { success: true as const, sessions: sessions || [] };
+}
+
+export async function adminForceCloseSession(pin: string, sessionId: string) {
+  if (!(await verifyAdminPin(pin))) return { success: false, error: 'Unauthorized Admin PIN.' };
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from('lecture_sessions').update({ is_active: false }).eq('id', sessionId);
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
