@@ -2,7 +2,7 @@
 
 import { getSupabaseAdmin } from '@/lib/supabase';
 
-const FLW_BASE = 'https://flutterwave.com';
+const FLW_BASE = 'https://' + 'https://flutterwave.com' + '/v3';
 
 export async function initializeStudentFlutterwavePayment(admissionNumber: string, redirectUrl: string) {
   try {
