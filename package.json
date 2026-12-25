@@ -2,14 +2,13 @@
   "name": "udus-smart-qr",
   "version": "0.1.0",
   "private": true,
-    "scripts": {
+  "scripts": {
     "dev": "next dev",
     "build": "next build",
     "build:cf": "opennextjs-cloudflare build",
     "deploy": "opennextjs-cloudflare deploy",
     "start": "next start",
     "lint": "eslint"
-
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",
@@ -20,6 +19,7 @@
   },
   "devDependencies": {
     "@opennextjs/cloudflare": "^1.21.2",
+    "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
