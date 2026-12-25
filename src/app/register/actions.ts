@@ -153,3 +153,17 @@ export async function registerStudent(formData: FormData): Promise<RegisterResul
     return { success: false, error: message };
   }
 }
+export async function checkExistingStudent(admissionNumber: string) {
+  const cleanAdm = (admissionNumber || '').trim().toUpperCase();
+  if (cleanAdm.length < 6) return { exists: false as const };
+
+  const supabase = getSupabaseAdmin();
+  const { data } = await supabase
+    .from('students')
+    .select('full_name, admission_number, payment_status, reference_code, is_returning')
+    .eq('admission_number', cleanAdm)
+    .maybeSingle();
+
+  if (!data) return { exists: false as const };
+  return { exists: true as const, student: data };
+}

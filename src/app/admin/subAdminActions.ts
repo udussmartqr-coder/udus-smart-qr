@@ -1,12 +1,14 @@
 'use server';
 
 import { getSupabaseAdmin } from '@/lib/supabase';
+import { safeComparePin, checkPinRateLimit, recordPinAttempt } from '@/lib/pinGuard';
 
 export interface AdminActor {
   authorized: boolean;
   isMaster: boolean;
   name: string;
   role: string;
+  lockoutError?: string;
   permissions: {
     approve: boolean;
     print: boolean;
@@ -18,10 +20,24 @@ export interface AdminActor {
 }
 
 export async function resolveAdminActor(pin: string): Promise<AdminActor> {
+  const emptyPerms = { approve: false, print: false, reissue: false, editStudents: false, lecturers: false, ledger: false };
+  const limit = await checkPinRateLimit('admin');
+  if (!limit.allowed) {
+    return {
+      authorized: false,
+      isMaster: false,
+      name: '',
+      role: '',
+      lockoutError: `Too many failed PIN attempts. Locked for ${limit.waitMinutes} min.`,
+      permissions: emptyPerms,
+    };
+  }
+
   const clean = (pin || '').trim();
   const masterPin = process.env.ADMIN_ACCESS_PIN || '224678';
 
-  if (clean === masterPin) {
+  if (await safeComparePin(clean, masterPin)) {
+    await recordPinAttempt('admin', true);
     return {
       authorized: true,
       isMaster: true,
@@ -32,37 +48,30 @@ export async function resolveAdminActor(pin: string): Promise<AdminActor> {
   }
 
   const supabase = getSupabaseAdmin();
-  const { data: sub } = await supabase
-    .from('sub_admins')
-    .select('*')
-    .eq('pin', clean)
-    .eq('is_active', true)
-    .maybeSingle();
+  const { data: subs } = await supabase.from('sub_admins').select('*').eq('is_active', true);
 
-  if (!sub) {
-    return {
-      authorized: false,
-      isMaster: false,
-      name: '',
-      role: '',
-      permissions: { approve: false, print: false, reissue: false, editStudents: false, lecturers: false, ledger: false },
-    };
+  for (const sub of subs || []) {
+    if (await safeComparePin(clean, sub.pin)) {
+      await recordPinAttempt('admin', true);
+      return {
+        authorized: true,
+        isMaster: false,
+        name: sub.full_name,
+        role: sub.role_label,
+        permissions: {
+          approve: Boolean(sub.can_approve),
+          print: Boolean(sub.can_print),
+          reissue: Boolean(sub.can_reissue),
+          editStudents: Boolean(sub.can_edit_students),
+          lecturers: false,
+          ledger: false,
+        },
+      };
+    }
   }
 
-  return {
-    authorized: true,
-    isMaster: false,
-    name: sub.full_name,
-    role: sub.role_label,
-    permissions: {
-      approve: Boolean(sub.can_approve),
-      print: Boolean(sub.can_print),
-      reissue: Boolean(sub.can_reissue),
-      editStudents: Boolean(sub.can_edit_students),
-      lecturers: false,
-      ledger: false,
-    },
-  };
+  await recordPinAttempt('admin', false);
+  return { authorized: false, isMaster: false, name: '', role: '', permissions: emptyPerms };
 }
 
 export async function recordAuditLog(actor: AdminActor, actionType: string, details: string) {
@@ -74,7 +83,6 @@ export async function recordAuditLog(actor: AdminActor, actionType: string, deta
     details,
   });
 }
-
 export async function saveSubAdminAccount(
   masterPin: string,
   input: { fullName: string; roleLabel: string; subPin: string; canApprove: boolean; canPrint: boolean; canReissue: boolean; canEditStudents: boolean }
@@ -112,6 +120,7 @@ export async function deleteSubAdminAccount(masterPin: string, subAdminId: strin
   await recordAuditLog(actor, 'SUB_ADMIN_REMOVED', `Revoked Sub-Admin access for ${label}`);
   return { success: true };
 }
+
 export async function toggleClassRepApproval(pin: string, repId: string, approve: boolean, repName: string) {
   const actor = await resolveAdminActor(pin);
   if (!actor.authorized || !actor.permissions.approve) return { success: false, error: 'Permission denied.' };
@@ -158,17 +167,10 @@ export async function processRepSubmissionBatch(pin: string, submissionId: strin
   const batchCode = `BATCH-${Date.now().toString().slice(-6)}`;
 
   const { data: batchRecord, error: bErr } = await supabase.from('remittance_batches').insert({
-    batch_code: batchCode,
-    class_rep_name: sub.rep_name,
-    faculty_id: sub.departments?.faculty_id,
-    department_id: sub.department_id,
-    level: sub.level,
-    student_count: sub.student_count,
-    unit_fee_ngn: Number(pricing?.card_fee_ngn ?? 1500),
-    gross_amount_ngn: gross,
-    rep_commission_ngn: assocCut,
-    sug_commission_ngn: sugCut,
-    net_remitted_ngn: Number(sub.net_remitted_ngn || 0),
+    batch_code: batchCode, class_rep_name: sub.rep_name, faculty_id: sub.departments?.faculty_id,
+    department_id: sub.department_id, level: sub.level, student_count: sub.student_count,
+    unit_fee_ngn: Number(pricing?.card_fee_ngn ?? 1500), gross_amount_ngn: gross,
+    rep_commission_ngn: assocCut, sug_commission_ngn: sugCut, net_remitted_ngn: Number(sub.net_remitted_ngn || 0),
     academic_session: pricing?.active_session || '2025/2026',
   }).select('id').single();
 

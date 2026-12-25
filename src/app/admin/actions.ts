@@ -29,6 +29,7 @@ export async function fetchAdminDashboardData(pin: string) {
     { data: auditLogs },
     { data: classReps },
     { data: repSubmissions },
+    { data: complaints },
   ] = await Promise.all([
     supabase.from('system_pricing').select('*').eq('id', 1).single(),
     supabase.from('associations').select('*').order('code'),
@@ -44,6 +45,7 @@ export async function fetchAdminDashboardData(pin: string) {
     actor.isMaster ? supabase.from('admin_audit_logs').select('*').order('created_at', { ascending: false }).limit(150) : Promise.resolve({ data: [] }),
     (actor.isMaster || actor.permissions.approve) ? supabase.from('class_reps').select('*, departments(code, name)').order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
     (actor.isMaster || actor.permissions.approve) ? supabase.from('pending_rep_submissions').select('*, departments(code, name)').order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
+    supabase.from('support_complaints').select('*').order('created_at', { ascending: false }).limit(100),
   ]);
 
   return {
@@ -67,6 +69,7 @@ export async function fetchAdminDashboardData(pin: string) {
     auditLogs: auditLogs || [],
     classReps: classReps || [],
     repSubmissions: repSubmissions || [],
+    complaints: complaints || [],
   };
 }
 export async function updateSystemPricing(

@@ -11,10 +11,11 @@ import {
 import { PrintAndReissueTabs } from './components/PrintAndReissueTabs';
 import { AdminOversightTabs } from './components/AdminOversightTabs';
 import { SubAdminsAndLogsTab } from './components/SubAdminsAndLogsTab';
-import { Shield, Users, Printer, Receipt, RefreshCw, CheckSquare, Lock, Search, GraduationCap, UserCog, Eye, ShieldAlert } from 'lucide-react';
+import { Shield, Users, Printer, Receipt, RefreshCw, CheckSquare, Lock, Search, GraduationCap, UserCog, Eye, ShieldAlert, EyeOff, LogOut } from 'lucide-react';
 
 export default function AdminHubPage() {
   const [pin, setPin] = useState('');
+  const [showPin, setShowPin] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<'approve' | 'print' | 'lecturers' | 'students' | 'oversight' | 'ledger' | 'reissue' | 'subadmins'>('approve');
@@ -22,6 +23,7 @@ export default function AdminHubPage() {
   const [data, setData] = useState<any>(null);
   const [filterDept, setFilterDept] = useState('');
   const [filterLevel, setFilterLevel] = useState('100');
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [pasteBox, setPasteBox] = useState('');
   const [classRepName, setClassRepName] = useState('');
@@ -45,7 +47,7 @@ export default function AdminHubPage() {
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     if (await verifyAdminPin(pin)) await loadAll(pin);
-    else setBanner({ type: 'err', text: 'Access Denied: Incorrect PIN.' });
+    else setBanner({ type: 'err', text: 'Access Denied: Incorrect PIN (5 failed attempts triggers a 15-min lockout).' });
   }
 
   if (!authenticated) {
@@ -55,7 +57,10 @@ export default function AdminHubPage() {
           <Lock className="w-8 h-8 text-emerald-700 mx-auto" />
           <h1 className="text-lg font-bold text-center text-slate-900">UDUS Authorized Admin Hub</h1>
           {banner && <p className="text-xs text-red-600 bg-red-50 p-2 rounded text-center">{banner.text}</p>}
-          <input type="password" inputMode="numeric" required placeholder="••••••" value={pin} onChange={(e) => setPin(e.target.value)} className="w-full text-center text-2xl tracking-widest font-mono py-3 bg-slate-50 border-2 border-slate-400 focus:border-emerald-700 rounded-xl text-slate-900 placeholder:text-slate-400 outline-none" />
+          <div className="relative">
+            <input type={showPin ? 'text' : 'password'} inputMode="numeric" required placeholder="••••••" value={pin} onChange={(e) => setPin(e.target.value)} className="w-full text-center text-2xl tracking-widest font-mono py-3 bg-slate-50 border-2 border-slate-400 focus:border-emerald-700 rounded-xl text-slate-900 placeholder:text-slate-400 outline-none" />
+            <button type="button" onClick={() => setShowPin((v) => !v)} className="absolute right-3 top-3.5 text-slate-500 hover:text-slate-800">{showPin ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}</button>
+          </div>
           <button type="submit" disabled={loading} className="w-full py-3 rounded-xl bg-emerald-700 text-white font-bold text-sm">Unlock Admin Hub</button>
         </form>
       </main>
@@ -64,10 +69,13 @@ export default function AdminHubPage() {
 
   const actor = data?.actor;
   const perms = actor?.permissions || {};
+  const q = searchQuery.trim().toUpperCase();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const unpaid = (data?.students || []).filter((s: any) => s.payment_status === 'Unpaid' && s.department_id === filterDept && String(s.level) === filterLevel);
+  const unpaid = (data?.students || []).filter((s: any) => s.payment_status === 'Unpaid' && s.department_id === filterDept && String(s.level) === filterLevel && (!q || s.full_name.includes(q) || s.admission_number.includes(q) || (s.reference_code || '').includes(q)));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const paid = (data?.students || []).filter((s: any) => s.payment_status === 'Paid' && s.department_id === filterDept && String(s.level) === filterLevel);
+  const paid = (data?.students || []).filter((s: any) => s.payment_status === 'Paid' && s.department_id === filterDept && String(s.level) === filterLevel && (!q || s.full_name.includes(q) || s.admission_number.includes(q)));
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const openTickets = (data?.complaints || []).filter((c: any) => c.status === 'Open').length;
 
   async function handleApprove(e: React.FormEvent) {
     e.preventDefault();
@@ -89,7 +97,7 @@ export default function AdminHubPage() {
               <p className="text-[11px] text-emerald-200 font-mono">Session: {data?.pricing?.active_session} • {actor?.role}</p>
             </div>
           </div>
-          <div className="flex flex-wrap gap-1.5 text-xs font-semibold">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
             {perms.approve && <button onClick={() => setActiveTab('approve')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'approve' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Users className="w-3.5 h-3.5" /> Approval</button>}
             {perms.print && <button onClick={() => setActiveTab('print')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'print' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Printer className="w-3.5 h-3.5" /> Print</button>}
             {actor?.isMaster && <button onClick={() => setActiveTab('lecturers')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'lecturers' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><GraduationCap className="w-3.5 h-3.5" /> Lecturers</button>}
@@ -97,16 +105,18 @@ export default function AdminHubPage() {
             {actor?.isMaster && <button onClick={() => setActiveTab('oversight')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'oversight' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Eye className="w-3.5 h-3.5" /> All Attendance</button>}
             {actor?.isMaster && <button onClick={() => setActiveTab('ledger')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'ledger' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><Receipt className="w-3.5 h-3.5" /> PINs &amp; Pricing</button>}
             {perms.reissue && <button onClick={() => setActiveTab('reissue')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'reissue' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><RefreshCw className="w-3.5 h-3.5" /> Reissue</button>}
-            {(actor?.isMaster || perms.approve) && <button onClick={() => setActiveTab('subadmins')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'subadmins' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><ShieldAlert className="w-3.5 h-3.5" /> Reps &amp; Logs</button>}
+            {(actor?.isMaster || perms.approve) && <button onClick={() => setActiveTab('subadmins')} className={`px-2.5 py-2 rounded-lg flex items-center gap-1 ${activeTab === 'subadmins' ? 'bg-white text-emerald-900' : 'bg-emerald-800'}`}><ShieldAlert className="w-3.5 h-3.5" /> Tickets &amp; Reps {openTickets > 0 && <span className="ml-1 px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 font-extrabold">{openTickets}</span>}</button>}
+            <button onClick={() => { setAuthenticated(false); setPin(''); setData(null); }} className="px-2.5 py-2 rounded-lg bg-red-800 hover:bg-red-700 text-white flex items-center gap-1"><LogOut className="w-3.5 h-3.5" /> Lock</button>
           </div>
         </div>
       </header>
       <div className="max-w-6xl mx-auto px-4 mt-6 space-y-6">
         {banner && <div className={`p-3.5 rounded-xl text-sm font-medium border ${banner.type === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-700'}`}>{banner.text}</div>}
         {(activeTab === 'approve' || activeTab === 'print') && (
-          <div className="bg-white p-4 rounded-xl border flex flex-wrap gap-4">
+          <div className="bg-white p-4 rounded-xl border flex flex-wrap gap-3">
             <select value={filterDept} onChange={(e) => { setFilterDept(e.target.value); setSelectedIds([]); }} className="flex-1 px-3 py-2 border rounded-lg text-sm bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{data?.departments.map((d: any) => <option key={d.id} value={d.id} className="bg-white text-slate-900">{d.name} ({d.code})</option>)}</select>
-            <select value={filterLevel} onChange={(e) => { setFilterLevel(e.target.value); setSelectedIds([]); }} className="w-40 px-3 py-2 border rounded-lg text-sm bg-white text-slate-900">{[100, 200, 300, 400, 500].map((l) => <option key={l} value={l} className="bg-white text-slate-900">{l} Level</option>)}</select>
+            <select value={filterLevel} onChange={(e) => { setFilterLevel(e.target.value); setSelectedIds([]); }} className="w-36 px-3 py-2 border rounded-lg text-sm bg-white text-slate-900">{[100, 200, 300, 400, 500].map((l) => <option key={l} value={l} className="bg-white text-slate-900">{l} Level</option>)}</select>
+            <input type="text" placeholder="Filter Name, Adm No, or Ref..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="w-60 px-3 py-2 border rounded-lg text-sm bg-white text-slate-900" />
           </div>
         )}
         {activeTab === 'approve' && perms.approve ? (
@@ -150,6 +160,7 @@ export default function AdminHubPage() {
             auditLogs={data?.auditLogs || []}
             classReps={data?.classReps || []}
             repSubmissions={data?.repSubmissions || []}
+            complaints={data?.complaints || []}
             onRefresh={() => loadAll(pin)}
             onNotify={setBanner}
           />

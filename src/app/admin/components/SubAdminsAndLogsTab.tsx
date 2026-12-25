@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import { saveSubAdminAccount, deleteSubAdminAccount, toggleClassRepApproval, processRepSubmissionBatch } from '../subAdminActions';
-import { UserPlus, Trash2, History, Check, X, Users } from 'lucide-react';
+import { resolveSupportComplaint } from '../../register/complaintActions';
+import { UserPlus, Trash2, History, Check, X, Users, MessageSquareWarning } from 'lucide-react';
 
 interface Props {
   pin: string;
@@ -15,11 +16,13 @@ interface Props {
   classReps: any[];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   repSubmissions: any[];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  complaints: any[];
   onRefresh: () => Promise<void>;
   onNotify: (msg: { type: 'ok' | 'err'; text: string }) => void;
 }
 
-export function SubAdminsAndLogsTab({ pin, isMaster, subAdmins, auditLogs, classReps, repSubmissions, onRefresh, onNotify }: Props) {
+export function SubAdminsAndLogsTab({ pin, isMaster, subAdmins, auditLogs, classReps, repSubmissions, complaints, onRefresh, onNotify }: Props) {
   const [fullName, setFullName] = useState('');
   const [roleLabel, setRoleLabel] = useState('Print & Batch Operator');
   const [subPin, setSubPin] = useState('');
@@ -40,8 +43,33 @@ export function SubAdminsAndLogsTab({ pin, isMaster, subAdmins, auditLogs, class
     await onRefresh();
   }
 
+  const openComplaints = complaints.filter((c) => c.status === 'Open');
+
   return (
     <div className="space-y-6">
+      <div className="bg-white p-5 rounded-xl border space-y-3 text-xs">
+        <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
+          <MessageSquareWarning className="w-4 h-4 text-amber-600" /> Student &amp; Rep Complaint Inbox ({openComplaints.length} Open / {complaints.length} Total)
+        </h2>
+        <div className="divide-y max-h-72 overflow-y-auto">
+          {complaints.length === 0 ? <p className="text-slate-500 py-3">No complaints submitted yet.</p> : complaints.map((c) => (
+            <div key={c.id} className="py-2.5 flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-0.5 max-w-2xl">
+                <p className="font-bold text-slate-900">{c.sender_name} <span className="font-mono text-emerald-700">({c.admission_or_staff_id})</span> • <span className="text-amber-700">{c.category}</span> • WhatsApp: <span className="font-mono">{c.phone}</span></p>
+                <p className="text-slate-700">{c.message}</p>
+                <p className="text-[10px] text-slate-400 font-mono">{new Date(c.created_at).toLocaleString()}</p>
+              </div>
+              {c.status === 'Open' ? (
+                <button type="button" onClick={async () => { const r = await resolveSupportComplaint(pin, c.id, 'Resolved'); onNotify(r.success ? { type: 'ok', text: 'Complaint marked Resolved!' } : { type: 'err', text: r.error || 'Failed' }); await onRefresh(); }} className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white font-bold shrink-0">
+                  Mark Resolved
+                </button>
+              ) : (
+                <span className="px-2.5 py-1 rounded bg-slate-100 text-slate-600 font-bold shrink-0">Resolved</span>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white p-5 rounded-xl border space-y-3 text-xs">
           <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><Users className="w-4 h-4 text-emerald-700" /> Class Rep Payment Submissions ({repSubmissions.length})</h2>
@@ -55,7 +83,7 @@ export function SubAdminsAndLogsTab({ pin, isMaster, subAdmins, auditLogs, class
                 {s.status === 'Pending' ? (
                   <div className="flex gap-1">
                     <button type="button" onClick={async () => { const r = await processRepSubmissionBatch(pin, s.id, 'Approved'); onNotify(r.success ? { type: 'ok', text: 'Rep batch approved & cards activated!' } : { type: 'err', text: r.error || 'Failed' }); await onRefresh(); }} className="px-2.5 py-1.5 rounded bg-emerald-700 text-white font-bold flex items-center gap-1"><Check className="w-3 h-3" /> Approve</button>
-                    <button type="button" onClick={async () => { await processRepSubmissionBatch(pin, s.id, 'Rejected'); await onRefresh(); }} className="px-2 py-1.5 rounded bg-red-100 text-red-700 font-bold"><X className="w-3 h-3" /></button>
+                    <button type="button" onClick={async () => { await processRepSubmissionBatch(pin, s.id, 'Rejected'); await onRefresh(); }} className="px-2.5 py-1.5 rounded bg-red-100 text-red-700 font-bold"><X className="w-3 h-3" /></button>
                   </div>
                 ) : <span className="px-2 py-0.5 rounded font-bold bg-slate-100 text-slate-700">{s.status}</span>}
               </div>
@@ -80,6 +108,7 @@ export function SubAdminsAndLogsTab({ pin, isMaster, subAdmins, auditLogs, class
           </div>
         </div>
       </div>
+
       {isMaster && (
         <>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
