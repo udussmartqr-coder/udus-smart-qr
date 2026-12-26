@@ -2,133 +2,126 @@
 
 import crypto from 'crypto';
 import { getSupabaseAdmin } from '@/lib/supabase';
+import { safeComparePin, checkPinRateLimit, recordPinAttempt } from '@/lib/pinGuard';
+
+export async function verifyLecturerForScanner(staffId: string, pin: string) {
+  const cleanId = (staffId || '').trim().toUpperCase();
+  const limit = await checkPinRateLimit(`scan-lec:${cleanId}`);
+  if (!limit.allowed) return { success: false as const, error: `Locked for ${limit.waitMinutes} min.` };
+
+  const supabase = getSupabaseAdmin();
+  const { data: lecturer } = await supabase
+    .from('lecturers')
+    .select('id, staff_id, full_name, personal_pin')
+    .eq('staff_id', cleanId)
+    .eq('is_active', true)
+    .maybeSingle();
+
+  if (!lecturer || !(await safeComparePin(pin, lecturer.personal_pin))) {
+    await recordPinAttempt(`scan-lec:${cleanId}`, false);
+    return { success: false as const, error: 'Invalid Staff ID or 6-Digit Lecturer PIN.' };
+  }
+  await recordPinAttempt(`scan-lec:${cleanId}`, true);
+
+  const { data: courses } = await supabase
+    .from('lecturer_courses')
+    .select('id, course_code, course_title')
+    .eq('lecturer_id', lecturer.id)
+    .order('course_code');
+
+  return {
+    success: true as const,
+    lecturer: { id: lecturer.id, staff_id: lecturer.staff_id, full_name: lecturer.full_name },
+    courses: courses || [],
+  };
+}
 
 export async function downloadOfflineRoster() {
   const supabase = getSupabaseAdmin();
-
-  const [{ data: students, error: sErr }, { data: revoked, error: rErr }] = await Promise.all([
+  const [{ data: students }, { data: revoked }] = await Promise.all([
     supabase
       .from('students')
-      .select('id, admission_number, full_name, level, qr_token, payment_status, is_revoked, departments(code, name)')
+      .select('id, admission_number, full_name, qr_token, payment_status, level, departments(code, name)')
       .eq('payment_status', 'Paid'),
     supabase.from('revoked_tokens').select('revoked_qr_token, admission_number'),
   ]);
 
-  if (sErr || rErr) {
-    return { success: false as const, error: sErr?.message || rErr?.message || 'Roster fetch failed' };
-  }
-
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const formattedStudents = (students || []).map((s: any) => ({
+  const formatted = (students || []).map((s: any) => ({
     id: s.id,
     admission_number: s.admission_number,
     full_name: s.full_name,
-    department_code: s.departments?.code || 'UDUS',
-    department_name: s.departments?.name || 'General',
+    department_code: s.departments?.code || '',
+    department_name: s.departments?.name || '',
     level: s.level,
     qr_token: s.qr_token,
     payment_status: s.payment_status,
-    is_revoked: Boolean(s.is_revoked),
+    is_revoked: false,
   }));
 
   return {
     success: true as const,
-    students: formattedStudents,
+    students: formatted,
     revokedTokens: revoked || [],
   };
 }
-
 export async function createLectureSession(input: {
+  staffId: string;
+  lecturerPin: string;
   courseCode: string;
   courseTitle: string;
-  staffId: string;
-  personalPin: string;
 }) {
-  const courseCode = input.courseCode.trim().toUpperCase().replace(/\s+/g, '');
-  const courseTitle = input.courseTitle.trim() || courseCode;
-  const staffId = input.staffId.trim().toUpperCase();
-  const personalPin = input.personalPin.trim();
+  const auth = await verifyLecturerForScanner(input.staffId, input.lecturerPin);
+  if (!auth.success) return { success: false as const, error: auth.error };
 
-  if (!courseCode || !staffId || !personalPin) {
-    return { success: false as const, error: 'Course Code, Staff ID, and Personal PIN are required.' };
-  }
+  const code = (input.courseCode || '').trim().toUpperCase();
+  const title = (input.courseTitle || '').trim().toUpperCase();
+  if (!code || !title) return { success: false as const, error: 'Select or enter a Course Code and Title.' };
 
   const supabase = getSupabaseAdmin();
+  const { data: pricing } = await supabase.from('system_pricing').select('active_session').eq('id', 1).single();
+  const assistantCode = String(crypto.randomInt(100000, 999999));
 
-  const { data: lecturer } = await supabase
-    .from('lecturers')
-    .select('id, full_name, is_active')
-    .eq('staff_id', staffId)
-    .eq('personal_pin', personalPin)
-    .eq('is_active', true)
-    .maybeSingle();
+  const { data: session, error } = await supabase.from('lecture_sessions').insert({
+    course_code: code,
+    course_title: title,
+    lecturer_id: auth.lecturer.id,
+    lecturer_name: auth.lecturer.full_name,
+    session_pin: assistantCode,
+    is_active: true,
+    academic_session: pricing?.active_session || '2025/2026',
+  }).select('*').single();
 
-  if (!lecturer) {
-    return { success: false as const, error: 'Invalid Lecturer Staff ID or Personal PIN.' };
-  }
-
-  const sessionPin = String(crypto.randomInt(100000, 999999));
-
-  const { data, error } = await supabase
-    .from('lecture_sessions')
-    .insert({
-      course_code: courseCode,
-      course_title: courseTitle,
-      lecturer_id: lecturer.id,
-      lecturer_name: lecturer.full_name,
-      session_pin: sessionPin,
-      is_active: true,
-    })
-    .select('id, course_code, course_title, lecturer_name, session_pin, session_date')
-    .single();
-
-  if (error || !data) {
-    return { success: false as const, error: error?.message || 'Could not start session.' };
-  }
-
-  return { success: true as const, session: data };
+  if (error || !session) return { success: false as const, error: error?.message || 'Could not start session.' };
+  return { success: true as const, session };
 }
 
-export async function joinSessionWithPin(pin: string) {
-  const cleanPin = pin.trim();
-  if (!/^\d{6}$/.test(cleanPin)) {
-    return { success: false as const, error: 'Enter a valid 6-digit Session PIN.' };
-  }
-
+export async function joinSessionWithPin(assistantCode: string) {
+  const clean = (assistantCode || '').trim();
   const supabase = getSupabaseAdmin();
-  const { data, error } = await supabase
+  const { data: session } = await supabase
     .from('lecture_sessions')
-    .select('id, course_code, course_title, lecturer_name, session_pin, session_date, is_active')
-    .eq('session_pin', cleanPin)
+    .select('*')
+    .eq('session_pin', clean)
     .eq('is_active', true)
     .maybeSingle();
 
-  if (error || !data) {
-    return { success: false as const, error: 'Invalid or closed Session PIN.' };
+  if (!session) {
+    return { success: false as const, error: 'Invalid or expired 6-Digit Session Assistant Code.' };
   }
-
-  return { success: true as const, session: data };
+  return { success: true as const, session };
 }
 
 export async function syncOfflineScans(
-  logs: {
-    session_id: string;
-    student_id: string;
-    scanned_at: string;
-    scanner_device_id: string;
-    scanner_role: string;
-  }[]
+  scans: { session_id: string; student_id: string; scanned_at: string; scanner_role: string; scanner_device_id?: string }[]
 ) {
-  if (logs.length === 0) return { success: true as const, syncedCount: 0 };
-
+  if (!scans || scans.length === 0) return { success: true as const, inserted: 0 };
   const supabase = getSupabaseAdmin();
-  const { data, error } = await supabase.rpc('bulk_sync_attendance', {
-    p_logs: logs,
-  });
 
-  if (error) {
-    return { success: false as const, error: error.message };
-  }
+  const { error } = await supabase
+    .from('attendance_logs')
+    .upsert(scans, { onConflict: 'session_id,student_id', ignoreDuplicates: true });
 
-  return { success: true as const, syncedCount: Number(data || 0) };
+  if (error) return { success: false as const, error: error.message };
+  return { success: true as const, inserted: scans.length };
 }

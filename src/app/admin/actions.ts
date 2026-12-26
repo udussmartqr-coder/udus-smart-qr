@@ -321,3 +321,17 @@ export async function adminForceCloseSession(pin: string, sessionId: string) {
   await recordAuditLog(actor, 'SESSION_FORCE_CLOSED', `Force-closed lecture session ${sessionId}`);
   return { success: true };
 }
+
+export async function fetchSessionAttendeesAdmin(pin: string, sessionId: string) {
+  const actor = await resolveAdminActor(pin);
+  if (!actor.isMaster) return { success: false as const, attendees: [] };
+
+  const supabase = getSupabaseAdmin();
+  const { data: logs } = await supabase
+    .from('attendance_logs')
+    .select('scanned_at, scanner_role, students(admission_number, full_name, level)')
+    .eq('session_id', sessionId)
+    .order('scanned_at', { ascending: true });
+
+  return { success: true as const, attendees: logs || [] };
+}
