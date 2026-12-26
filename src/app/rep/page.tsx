@@ -70,6 +70,7 @@ export default function ClassRepPortalPage() {
             {err && <p className="text-xs text-red-600 bg-red-50 p-2.5 rounded-lg text-center font-medium">{err}</p>}
             <input type="password" inputMode="numeric" required maxLength={6} placeholder="••••••" value={pin} onChange={(e) => setPin(e.target.value)} className="w-full text-center text-2xl tracking-widest font-mono py-3 bg-slate-50 border-2 border-slate-400 focus:border-emerald-700 rounded-xl text-slate-900 outline-none" />
             <button type="submit" disabled={loading} className="w-full py-3 rounded-xl bg-emerald-700 text-white font-bold text-sm">{loading ? 'Verifying...' : 'Unlock Class Rep Portal'}</button>
+            <p className="text-[11px] text-slate-500 text-center">Support Desk: <strong>07063883341 / 09069189457</strong></p>
           </form>
 
           <div className="bg-white p-6 rounded-2xl border shadow-sm space-y-4">
@@ -79,7 +80,7 @@ export default function ClassRepPortalPage() {
                 <CheckCircle2 className="w-8 h-8 text-emerald-700 mx-auto" />
                 <p className="text-xs font-bold text-emerald-900">Application Submitted! Save Your Rep PIN:</p>
                 <p className="text-3xl font-mono font-extrabold text-emerald-950 tracking-widest">{issuedPin}</p>
-                <p className="text-[11px] text-slate-600">Ask the Admin Officer to approve your Class Rep account so you can submit batches.</p>
+                <p className="text-[11px] text-slate-600">Contact Ops (07063883341 / 09069189457) to approve your Class Rep account.</p>
               </div>
             ) : (
               <form onSubmit={handleRegisterRep} className="space-y-3 text-xs">
@@ -106,13 +107,12 @@ export default function ClassRepPortalPage() {
   const unpaid = (dash?.students || []).filter((s: any) => s.payment_status === 'Unpaid');
   const newFee = Number(dash?.pricing?.card_fee_ngn ?? 1500);
   const renewalFee = Number(dash?.pricing?.renewal_fee_ngn ?? 1000);
-  const repPct = Number(dash?.pricing?.class_rep_percentage ?? 5);
+  const repPct = Number(dash?.pricing?.class_rep_percentage ?? 0);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const selectedStudents = unpaid.filter((s: any) => selectedIds.includes(s.id));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const gross = selectedStudents.reduce((sum: number, s: any) => sum + (s.is_returning ? renewalFee : newFee), 0);
   const repBonus = Math.round((gross * repPct) / 100);
-  const netToSend = gross - repBonus;
 
   async function handleBatchSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -125,7 +125,7 @@ export default function ClassRepPortalPage() {
       setErr(res.error || 'Submission failed.');
       return;
     }
-    setMsg(`Submitted ${res.count} student(s)! Net Remitted: ₦${res.netRemitted.toLocaleString()} (Your ${repPct}% Bonus: ₦${res.repBonus.toLocaleString()}).`);
+    setMsg(`Submitted ${res.count} student(s) (₦${res.netRemitted.toLocaleString()})! Verified new PVC cards will be delivered within 48 hours.`);
     setSelectedIds([]);
     setBankRef('');
     const refreshed = await fetchClassRepDashboard(pin);
@@ -137,7 +137,7 @@ export default function ClassRepPortalPage() {
       <header className="bg-emerald-900 text-white px-6 py-4 shadow">
         <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2"><Users className="w-5 h-5 text-emerald-300" /><div><h1 className="font-bold text-base">{dash?.rep?.full_name} • Class Rep Portal</h1><p className="text-xs text-emerald-200">{dash?.rep?.departments?.name} ({dash?.rep?.level} Level)</p></div></div>
-          <span className="text-xs bg-emerald-800 px-3 py-1 rounded-full font-semibold">Collection Bonus: {repPct}%</span>
+          <span className="text-xs bg-emerald-800 px-3 py-1 rounded-full font-semibold">Min. Batch: 6 Students • 48-Hr PVC Delivery</span>
         </div>
       </header>
       <div className="max-w-5xl mx-auto px-4 mt-6 space-y-6">
@@ -157,15 +157,16 @@ export default function ClassRepPortalPage() {
             </div>
           </div>
           <form onSubmit={handleBatchSubmit} className="bg-white p-5 rounded-xl border space-y-3 text-xs h-fit">
-            <h3 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><CheckSquare className="w-4 h-4 text-emerald-700" /> Remittance Calculator</h3>
+            <h3 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><CheckSquare className="w-4 h-4 text-emerald-700" /> Batch Remittance (Min. 6 Students)</h3>
             <div className="bg-slate-50 p-3 rounded-lg border space-y-1">
-              <p>Selected Students: <strong>{selectedStudents.length}</strong></p>
-              <p>Total Collected: <strong>₦{gross.toLocaleString()}</strong></p>
-              <p className="text-emerald-700">Your {repPct}% Bonus (Keep): <strong>-₦{repBonus.toLocaleString()}</strong></p>
-              <p className="text-sm font-extrabold text-slate-900 pt-1 border-t">Net Transfer to UDUS QR: ₦{netToSend.toLocaleString()}</p>
+              <p>Selected Students: <strong>{selectedStudents.length}</strong> {selectedStudents.length < 6 && <span className="text-red-600 font-bold">(Need {6 - selectedStudents.length} more)</span>}</p>
+              <p className="text-sm font-extrabold text-slate-900 pt-1 border-t">Transfer to Joint Account: ₦{gross.toLocaleString()}</p>
+              <p className="text-[11px] text-slate-500">Account: <strong>UDUS SUG – SMART QR ID SOLUTIONS</strong></p>
+              {repPct > 0 && <p className="text-emerald-700">SUG-Approved Rep Incentive ({repPct}%): <strong>₦{repBonus.toLocaleString()}</strong></p>}
             </div>
-            <input type="text" required placeholder="Bank Transfer Session / Ref ID *" value={bankRef} onChange={(e) => setBankRef(e.target.value)} className="w-full p-2.5 border rounded-lg font-mono bg-white text-slate-900" />
-            <button type="submit" disabled={loading || selectedIds.length === 0} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold flex items-center justify-center gap-1.5"><Send className="w-3.5 h-3.5" /> Submit Batch for Approval</button>
+            <input type="text" required placeholder="Bank Transfer Session / Teller Ref *" value={bankRef} onChange={(e) => setBankRef(e.target.value)} className="w-full p-2.5 border rounded-lg font-mono bg-white text-slate-900" />
+            <button type="submit" disabled={loading || selectedIds.length < 6} className="w-full py-2.5 rounded-xl bg-emerald-700 disabled:bg-slate-300 text-white font-bold flex items-center justify-center gap-1.5"><Send className="w-3.5 h-3.5" /> Submit Batch (48-Hr Delivery)</button>
+            <p className="text-[11px] text-slate-500 text-center">Support Desk: <strong>07063883341 / 09069189457</strong></p>
           </form>
         </div>
       </div>

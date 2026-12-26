@@ -64,7 +64,7 @@ export async function fetchClassRepDashboard(repPin: string) {
   return {
     authorized: true as const,
     rep,
-    pricing: pricing || { card_fee_ngn: 1500, renewal_fee_ngn: 1000, class_rep_percentage: 5 },
+    pricing: pricing || { card_fee_ngn: 1500, renewal_fee_ngn: 1000, class_rep_percentage: 0 },
     students: students || [],
     submissions: submissions || [],
   };
@@ -73,19 +73,22 @@ export async function fetchClassRepDashboard(repPin: string) {
 export async function submitRepPaymentBatch(repPin: string, studentIds: string[], bankTransferRef: string) {
   const dash = await fetchClassRepDashboard(repPin);
   if (!dash.authorized) return { success: false as const, error: dash.error };
-  if (studentIds.length === 0) return { success: false as const, error: 'Select at least one unpaid student.' };
+  if (studentIds.length < 6) {
+    return { success: false as const, error: 'Minimum batch size is 6 students per submission (MoU Art. 2.2).' };
+  }
   if (!bankTransferRef.trim()) return { success: false as const, error: 'Enter your bank transfer session/reference ID.' };
 
   const selected = dash.students.filter((s) => studentIds.includes(s.id) && s.payment_status === 'Unpaid');
-  if (selected.length === 0) return { success: false as const, error: 'Selected students are already Paid.' };
+  if (selected.length < 6) {
+    return { success: false as const, error: 'At least 6 selected students must currently be Unpaid.' };
+  }
 
   const newFee = Number(dash.pricing.card_fee_ngn ?? 1500);
   const renewalFee = Number(dash.pricing.renewal_fee_ngn ?? 1000);
-  const repPct = Number(dash.pricing.class_rep_percentage ?? 5);
+  const repPct = Number(dash.pricing.class_rep_percentage ?? 0);
 
   const gross = selected.reduce((sum, s) => sum + (s.is_returning ? renewalFee : newFee), 0);
   const repBonus = Math.round((gross * repPct) / 100);
-  const netRemitted = gross - repBonus;
 
   const supabase = getSupabaseAdmin();
   const { error } = await supabase.from('pending_rep_submissions').insert({
@@ -97,11 +100,11 @@ export async function submitRepPaymentBatch(repPin: string, studentIds: string[]
     student_count: selected.length,
     gross_amount_ngn: gross,
     rep_bonus_ngn: repBonus,
-    net_remitted_ngn: netRemitted,
+    net_remitted_ngn: gross,
     bank_transfer_ref: bankTransferRef.trim().toUpperCase(),
     status: 'Pending',
   });
 
   if (error) return { success: false as const, error: error.message };
-  return { success: true as const, count: selected.length, netRemitted, repBonus };
+  return { success: true as const, count: selected.length, netRemitted: gross, repBonus };
 }

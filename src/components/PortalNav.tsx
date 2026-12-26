@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   QrCode, UserPlus, ScanLine, Shield,
-  Building2, FileSpreadsheet, BarChart3, GraduationCap, Search, Users,
+  FileSpreadsheet, BarChart3, GraduationCap, Search, Users,
 } from 'lucide-react';
 
 const NAV_ITEMS = [
@@ -14,7 +14,6 @@ const NAV_ITEMS = [
   { href: '/rep', label: 'Class Rep', icon: Users },
   { href: '/scan', label: 'Scanner', icon: ScanLine },
   { href: '/lecturer', label: 'Lecturer', icon: GraduationCap },
-  { href: '/department', label: 'HOD / Assoc.', icon: Building2 },
   { href: '/clearance', label: 'Exam Officer', icon: FileSpreadsheet },
   { href: '/transparency', label: 'SUG Audit', icon: BarChart3 },
   { href: '/admin', label: 'Admin Hub', icon: Shield },
