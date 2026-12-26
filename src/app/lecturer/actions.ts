@@ -2,9 +2,15 @@
 
 import crypto from 'crypto';
 import { getSupabaseAdmin } from '@/lib/supabase';
+import { getSystemFeatureFlags } from '@/lib/featureFlags';
 import { safeComparePin, checkPinRateLimit, recordPinAttempt } from '@/lib/pinGuard';
 
 export async function authenticateAndLoadLecturer(staffId: string, pin: string) {
+  const flags = await getSystemFeatureFlags();
+  if (!flags.allow_lecturer) {
+    return { authorized: false as const, error: 'Lecturer portal is temporarily locked by Admin.' };
+  }
+
   const cleanId = (staffId || '').trim().toUpperCase();
   const limit = await checkPinRateLimit(`lec:${cleanId}`);
   if (!limit.allowed) {
@@ -43,12 +49,7 @@ export async function authenticateAndLoadLecturer(staffId: string, pin: string) 
     attendeeCount: countsMap.get(s.id) || 0,
   }));
 
-  return {
-    authorized: true as const,
-    lecturer,
-    courses: courses || [],
-    sessions: enrichedSessions,
-  };
+  return { authorized: true as const, lecturer, courses: courses || [], sessions: enrichedSessions };
 }
 
 export async function addLecturerCourse(staffId: string, pin: string, courseCode: string, courseTitle: string) {
@@ -64,8 +65,7 @@ export async function addLecturerCourse(staffId: string, pin: string, courseCode
     { lecturer_id: auth.lecturer.id, course_code: code, course_title: title },
     { onConflict: 'lecturer_id,course_code' }
   );
-  if (error) return { success: false as const, error: error.message };
-  return { success: true as const };
+  return error ? { success: false as const, error: error.message } : { success: true as const };
 }
 export async function deleteLecturerCourse(staffId: string, pin: string, courseId: string) {
   const auth = await authenticateAndLoadLecturer(staffId, pin);
@@ -147,11 +147,7 @@ export async function buildCourseMatrixRegister(staffId: string, pin: string, co
     const st = row.students;
     if (!st) return;
     if (!studentMap.has(st.id)) {
-      studentMap.set(st.id, {
-        admissionNumber: st.admission_number,
-        fullName: st.full_name,
-        presentSessions: new Set<string>(),
-      });
+      studentMap.set(st.id, { admissionNumber: st.admission_number, fullName: st.full_name, presentSessions: new Set<string>() });
     }
     studentMap.get(st.id)!.presentSessions.add(row.session_id);
   });
@@ -170,14 +166,12 @@ export async function buildCourseMatrixRegister(staffId: string, pin: string, co
       'Admission Number': st.admissionNumber,
       'Full Name': st.fullName,
     };
-
     let attended = 0;
     courseSessions.forEach((sess, sIdx) => {
       const isPresent = st.presentSessions.has(sess.id);
       if (isPresent) attended += 1;
       record[dateHeaders[sIdx]] = isPresent ? 'Present' : 'Absent';
     });
-
     const pct = Math.round((attended / courseSessions.length) * 1000) / 10;
     record['Classes Attended'] = attended;
     record['Total Classes'] = courseSessions.length;

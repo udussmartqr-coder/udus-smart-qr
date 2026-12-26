@@ -1,12 +1,18 @@
 'use server';
 
 import { getSupabaseAdmin } from '@/lib/supabase';
+import { getSystemFeatureFlags } from '@/lib/featureFlags';
 import { checkPinRateLimit, recordPinAttempt } from '@/lib/pinGuard';
 
 export async function fetchClassRepDashboard(repPin: string) {
+  const flags = await getSystemFeatureFlags();
+  if (!flags.allow_class_rep) {
+    return { authorized: false as const, error: 'Class Rep portal is temporarily locked by Admin.' };
+  }
+
   const clean = (repPin || '').trim();
   const limit = await checkPinRateLimit('classrep');
-  if (!limit.allowed) return { authorized: false as const, error: `Too many failed attempts. Locked for ${limit.waitMinutes} min.` };
+  if (!limit.allowed) return { authorized: false as const, error: `Locked for ${limit.waitMinutes} min.` };
 
   const supabase = getSupabaseAdmin();
   const { data: rep } = await supabase
@@ -48,7 +54,6 @@ export async function fetchClassRepDashboard(repPin: string) {
     submissions: submissions || [],
   };
 }
-
 export async function saveClassRepBankDetails(repPin: string, bankName: string, accountNumber: string) {
   const dash = await fetchClassRepDashboard(repPin);
   if (!dash.authorized) return { success: false as const, error: dash.error };

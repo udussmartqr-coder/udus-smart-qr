@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import * as XLSX from 'xlsx';
-import { Printer, Pencil, Trash2, Send, KeyRound, RotateCcw, Download } from 'lucide-react';
+import { updateSystemFeatureFlags, SystemFeatureFlags } from '@/lib/featureFlags';
+import { Printer, Pencil, Trash2, Send, KeyRound, RotateCcw, Download, Power } from 'lucide-react';
 
 interface Props {
   activeTab: 'print' | 'ledger' | 'reissue' | 'lecturers';
@@ -50,6 +51,16 @@ export function PrintAndReissueTabs({
   const [nextSession, setNextSession] = useState('');
   const [promoteLevels, setPromoteLevels] = useState(true);
   const [nextTenure, setNextTenure] = useState('');
+
+  const [flags, setFlags] = useState<SystemFeatureFlags>({
+    allow_registration: data?.pricing?.allow_registration !== false,
+    allow_class_rep: data?.pricing?.allow_class_rep !== false,
+    allow_scanner: data?.pricing?.allow_scanner !== false,
+    allow_lecturer: data?.pricing?.allow_lecturer !== false,
+    allow_clearance: data?.pricing?.allow_clearance !== false,
+    allow_sug_audit: data?.pricing?.allow_sug_audit !== false,
+    allow_complaints: data?.pricing?.allow_complaints !== false,
+  });
 
   const [payAmount, setPayAmount] = useState('');
   const [bankName, setBankName] = useState('');
@@ -158,6 +169,22 @@ export function PrintAndReissueTabs({
 
     return (
       <div className="space-y-6">
+        <div className="bg-white p-5 rounded-xl border border-red-200 space-y-3 text-xs">
+          <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><Power className="w-4 h-4 text-red-600" /> Master Feature Kill-Switches (Hide &amp; Lock Any Portal Instantly)</h2>
+          <p className="text-slate-500">Unchecking any switch hides it from the top navigation bar and blocks access immediately.</p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1 font-semibold text-slate-800">
+            <label className="flex items-center gap-2 p-2 rounded-lg border bg-slate-50"><input type="checkbox" checked={flags.allow_registration} onChange={(e) => setFlags({ ...flags, allow_registration: e.target.checked })} /> Student Registration</label>
+            <label className="flex items-center gap-2 p-2 rounded-lg border bg-slate-50"><input type="checkbox" checked={flags.allow_complaints} onChange={(e) => setFlags({ ...flags, allow_complaints: e.target.checked })} /> Helpdesk Complaints</label>
+            <label className="flex items-center gap-2 p-2 rounded-lg border bg-slate-50"><input type="checkbox" checked={flags.allow_class_rep} onChange={(e) => setFlags({ ...flags, allow_class_rep: e.target.checked })} /> Class Rep Portal</label>
+            <label className="flex items-center gap-2 p-2 rounded-lg border bg-slate-50"><input type="checkbox" checked={flags.allow_scanner} onChange={(e) => setFlags({ ...flags, allow_scanner: e.target.checked })} /> QR Scanner (/scan)</label>
+            <label className="flex items-center gap-2 p-2 rounded-lg border bg-slate-50"><input type="checkbox" checked={flags.allow_lecturer} onChange={(e) => setFlags({ ...flags, allow_lecturer: e.target.checked })} /> Lecturer Portal</label>
+            <label className="flex items-center gap-2 p-2 rounded-lg border bg-slate-50"><input type="checkbox" checked={flags.allow_clearance} onChange={(e) => setFlags({ ...flags, allow_clearance: e.target.checked })} /> Exam Clearance</label>
+            <label className="flex items-center gap-2 p-2 rounded-lg border bg-slate-50"><input type="checkbox" checked={flags.allow_sug_audit} onChange={(e) => setFlags({ ...flags, allow_sug_audit: e.target.checked })} /> SUG Audit Portal</label>
+          </div>
+          <button type="button" disabled={loading} onClick={async () => { const r = await updateSystemFeatureFlags(pin, flags); alert(r.success ? 'System kill-switches updated!' : r.error); }} className="px-4 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 text-white font-bold">
+            Apply Kill-Switch Settings
+          </button>
+        </div>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <form onSubmit={(e) => { e.preventDefault(); onSaveRolePins(sugPin, examPin, '', ''); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
             <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><KeyRound className="w-4 h-4 text-emerald-700" /> SUG Executive &amp; Exam Officer PINs</h2>
@@ -187,6 +214,7 @@ export function PrintAndReissueTabs({
             </form>
           </div>
         </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <form onSubmit={(e) => { e.preventDefault(); onSavePricing(Number(cardFee), Number(renewalFee), Number(reissueFee), Number(sugPct), Number(repPct), '', 0); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
             <h2 className="font-bold text-sm text-slate-900">SUG-Approved Fees &amp; Splits (Technical Baseline: ₦1,050 / ₦700)</h2>

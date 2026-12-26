@@ -2,9 +2,13 @@
 
 import crypto from 'crypto';
 import { getSupabaseAdmin } from '@/lib/supabase';
+import { getSystemFeatureFlags } from '@/lib/featureFlags';
 import { safeComparePin, checkPinRateLimit, recordPinAttempt } from '@/lib/pinGuard';
 
 export async function verifyLecturerForScanner(staffId: string, pin: string) {
+  const flags = await getSystemFeatureFlags();
+  if (!flags.allow_scanner) return { success: false as const, error: 'QR Scanner is currently paused by Admin.' };
+
   const cleanId = (staffId || '').trim().toUpperCase();
   const limit = await checkPinRateLimit(`scan-lec:${cleanId}`);
   if (!limit.allowed) return { success: false as const, error: `Locked for ${limit.waitMinutes} min.` };
@@ -59,11 +63,7 @@ export async function downloadOfflineRoster() {
     is_revoked: false,
   }));
 
-  return {
-    success: true as const,
-    students: formatted,
-    revokedTokens: revoked || [],
-  };
+  return { success: true as const, students: formatted, revokedTokens: revoked || [] };
 }
 export async function createLectureSession(input: {
   staffId: string;
@@ -97,6 +97,9 @@ export async function createLectureSession(input: {
 }
 
 export async function joinSessionWithPin(assistantCode: string) {
+  const flags = await getSystemFeatureFlags();
+  if (!flags.allow_scanner) return { success: false as const, error: 'QR Scanner is currently paused by Admin.' };
+
   const clean = (assistantCode || '').trim();
   const supabase = getSupabaseAdmin();
   const { data: session } = await supabase

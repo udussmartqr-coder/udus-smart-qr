@@ -1,6 +1,7 @@
 'use server';
 
 import { getSupabaseAdmin } from '@/lib/supabase';
+import { getSystemFeatureFlags } from '@/lib/featureFlags';
 import { resolveAdminActor, recordAuditLog } from '../admin/subAdminActions';
 
 export async function submitPublicComplaint(input: {
@@ -10,6 +11,11 @@ export async function submitPublicComplaint(input: {
   category: string;
   message: string;
 }) {
+  const flags = await getSystemFeatureFlags();
+  if (!flags.allow_complaints) {
+    return { success: false as const, error: 'Helpdesk complaint submissions are currently paused by Admin.' };
+  }
+
   if (!input.senderName.trim() || !input.admissionOrStaffId.trim() || !input.phone.trim() || !input.message.trim()) {
     return { success: false as const, error: 'All fields are required.' };
   }
