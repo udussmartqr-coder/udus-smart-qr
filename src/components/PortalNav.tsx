@@ -5,12 +5,11 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   QrCode, UserPlus, ScanLine, Shield,
-  FileSpreadsheet, BarChart3, GraduationCap, Search, Users,
+  FileSpreadsheet, BarChart3, GraduationCap, Users,
 } from 'lucide-react';
 
 const NAV_ITEMS = [
   { href: '/register', label: 'Register', icon: UserPlus },
-  { href: '/status', label: 'Card Status', icon: Search },
   { href: '/rep', label: 'Class Rep', icon: Users },
   { href: '/scan', label: 'Scanner', icon: ScanLine },
   { href: '/lecturer', label: 'Lecturer', icon: GraduationCap },

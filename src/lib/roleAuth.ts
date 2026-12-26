@@ -32,7 +32,7 @@ export async function fetchSugAuditData(pin: string) {
   }
   await recordPinAttempt('sug', true);
 
-  const [{ data: paidStudents }, { data: payouts }] = await Promise.all([
+  const [{ data: paidStudents }, { data: payouts }, { data: batches }] = await Promise.all([
     supabase
       .from('students')
       .select('id, is_returning, departments(code, name), faculties(code, name)')
@@ -42,6 +42,11 @@ export async function fetchSugAuditData(pin: string) {
       .select('*')
       .eq('recipient_type', 'SUG')
       .order('created_at', { ascending: false }),
+    supabase
+      .from('remittance_batches')
+      .select('*, departments(code, name)')
+      .order('created_at', { ascending: false })
+      .limit(30),
   ]);
 
   return {
@@ -49,43 +54,27 @@ export async function fetchSugAuditData(pin: string) {
     pricing: pricing || { card_fee_ngn: 1500, renewal_fee_ngn: 1000, active_session: '2025/2026' },
     paidStudents: paidStudents || [],
     payouts: payouts || [],
+    batches: batches || [],
   };
 }
 
 export async function fetchStakeholderDashboardData(role: 'hod' | 'sug' | 'HOD' | 'SUG', pin: string) {
   const supabase = getSupabaseAdmin();
-  const [{ data: pricing }, { data: associations }, { data: departments }] = await Promise.all([
+  const [{ data: pricing }, { data: departments }] = await Promise.all([
     supabase.from('system_pricing').select('*').eq('id', 1).single(),
-    supabase.from('associations').select('*').order('code'),
     supabase.from('departments').select('id, code, name').order('name'),
   ]);
 
-  if (role === 'sug' || role === 'SUG') {
-    const sug = await fetchSugAuditData(pin);
-    if (!sug.authorized) return { authorized: false as const };
-    return {
-      authorized: true as const, isMaster: true, scopedAssocId: null,
-      associations: associations || [], departments: departments || [],
-      pricing: sug.pricing, paidStudents: sug.paidStudents, payouts: sug.payouts,
-    };
-  }
-
-  const { data: assoc } = await supabase.from('associations').select('*').eq('chapter_pin', (pin || '').trim()).maybeSingle();
-  if (!assoc) return { authorized: false as const };
-
-  const [{ data: links }, { data: paidStudents }, { data: payouts }] = await Promise.all([
-    supabase.from('association_departments').select('department_id').eq('association_id', assoc.id),
-    supabase.from('students').select('id, department_id, is_returning, departments(code, name)').eq('payment_status', 'Paid'),
-    supabase.from('payout_transfers').select('*').eq('association_id', assoc.id).order('created_at', { ascending: false }),
-  ]);
-
-  const deptIds = new Set((links || []).map((l) => l.department_id));
-  const scopedStudents = (paidStudents || []).filter((s) => deptIds.has(s.department_id));
-
+  const sug = await fetchSugAuditData(pin);
+  if (!sug.authorized) return { authorized: false as const };
   return {
-    authorized: true as const, isMaster: false, scopedAssocId: assoc.id,
-    associations: associations || [], departments: departments || [],
-    pricing: pricing || { card_fee_ngn: 1500, renewal_fee_ngn: 1000, active_session: '2025/2026' },
-    paidStudents: scopedStudents, payouts: payouts || [],
+    authorized: true as const,
+    isMaster: true,
+    scopedAssocId: null,
+    associations: [],
+    departments: departments || [],
+    pricing: sug.pricing,
+    paidStudents: sug.paidStudents,
+    payouts: sug.payouts,
   };
 }

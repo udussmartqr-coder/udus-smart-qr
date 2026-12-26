@@ -39,25 +39,18 @@ export function PrintAndReissueTabs({
   const [lecDept, setLecDept] = useState(filterDept);
   const [lecPin, setLecPin] = useState('');
 
-  const defaultAssoc = data?.associations?.[0];
   const [cardFee, setCardFee] = useState(String(data?.pricing?.card_fee_ngn ?? 1500));
   const [renewalFee, setRenewalFee] = useState(String(data?.pricing?.renewal_fee_ngn ?? 1000));
   const [reissueFee, setReissueFee] = useState(String(data?.pricing?.reissue_fee_ngn ?? 1500));
-  const [sugPct, setSugPct] = useState(String(data?.pricing?.sug_percentage ?? 15));
+  const [sugPct, setSugPct] = useState(String(data?.pricing?.sug_percentage ?? 30));
   const [repPct, setRepPct] = useState(String(data?.pricing?.class_rep_percentage ?? 5));
-  const [targetAssoc, setTargetAssoc] = useState(defaultAssoc?.id || '');
-  const [assocPct, setAssocPct] = useState(String(defaultAssoc?.percentage ?? 15));
 
   const [sugPin, setSugPin] = useState(String(data?.pricing?.sug_pin ?? '556677'));
   const [examPin, setExamPin] = useState(String(data?.pricing?.exam_officer_pin ?? '224678'));
-  const [pinAssoc, setPinAssoc] = useState(defaultAssoc?.id || '');
-  const [assocPin, setAssocPin] = useState(String(defaultAssoc?.chapter_pin ?? '334455'));
   const [nextSession, setNextSession] = useState('');
   const [promoteLevels, setPromoteLevels] = useState(true);
   const [nextTenure, setNextTenure] = useState('');
 
-  const [payType, setPayType] = useState<'SUG' | 'ASSOCIATION'>('SUG');
-  const [payAssoc, setPayAssoc] = useState(defaultAssoc?.id || '');
   const [payAmount, setPayAmount] = useState('');
   const [bankName, setBankName] = useState('');
   const [acctNo, setAcctNo] = useState('');
@@ -70,7 +63,7 @@ export function PrintAndReissueTabs({
           <h2 className="font-bold text-slate-900">Issue / Edit Lecturer Staff ID &amp; PIN</h2>
           <input type="text" required placeholder="Staff ID (e.g. UDUS-LEC-02)" value={staffId} onChange={(e) => setStaffId(e.target.value.toUpperCase())} className="w-full px-3 py-2 border rounded-lg font-mono text-sm uppercase bg-white text-slate-900" />
           <input type="text" required placeholder="Lecturer Full Name" value={lecName} onChange={(e) => setLecName(e.target.value.toUpperCase())} className="w-full px-3 py-2 border rounded-lg text-sm uppercase bg-white text-slate-900" />
-          <select value={lecDept || filterDept} onChange={(e) => setLecDept(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{data?.departments.map((d: any) => <option key={d.id} value={d.id} className="bg-white text-slate-900">{d.name} ({d.code})</option>)}</select>
+          <select value={lecDept || filterDept} onChange={(e) => setLecDept(e.target.value)} className="w-full px-3 py-2 border rounded-lg text-sm bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{data?.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}</select>
           <input type="text" required maxLength={6} pattern="\d{6}" placeholder="6-Digit Personal PIN" value={lecPin} onChange={(e) => setLecPin(e.target.value)} className="w-full px-3 py-2 border rounded-lg font-mono text-sm bg-white text-slate-900" />
           <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold text-sm">Save / Update Lecturer PIN</button>
         </form>
@@ -107,10 +100,10 @@ export function PrintAndReissueTabs({
         ``,
         ...lines,
         ``,
-        `Please collect your laminated Smart QR ID card from your Class Rep.`,
+        `Please collect your laminated PVC Smart QR ID card from your Class Rep.`,
       ].join('\n');
       navigator.clipboard.writeText(msg);
-      alert(`Copied WhatsApp pickup list for ${targetStudents.length} student(s)! Paste into WhatsApp.`);
+      alert(`Copied WhatsApp pickup list for ${targetStudents.length} student(s)!`);
     }
 
     return (
@@ -141,6 +134,7 @@ export function PrintAndReissueTabs({
       </div>
     );
   }
+
   if (activeTab === 'ledger') {
     function downloadMasterBackup() {
       const wb = XLSX.utils.book_new();
@@ -155,35 +149,23 @@ export function PrintAndReissueTabs({
       const batchRows = (data?.batches || []).map((b: any) => ({
         Batch_Code: b.batch_code, Class_Rep: b.class_rep_name, Department: b.departments?.code || '',
         Level: b.level, Students: b.student_count, Gross_NGN: b.gross_amount_ngn,
-        Assoc_Cut_NGN: b.rep_commission_ngn, SUG_Cut_NGN: b.sug_commission_ngn,
-        Net_NGN: b.net_remitted_ngn, Session: b.academic_session,
+        SUG_Surplus_NGN: b.sug_commission_ngn, Tech_Baseline_NGN: b.net_remitted_ngn, Session: b.academic_session,
       }));
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const payoutRows = (data?.payouts || []).map((p: any) => ({
-        Recipient: p.recipient_label, Amount_NGN: p.amount_ngn, Bank: p.bank_name,
-        Account: p.account_number, Tx_Ref: p.transaction_ref, Status: p.status, Note: p.dispute_note || '',
-      }));
-
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(studentRows), 'Students');
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(batchRows), 'Remittance_Batches');
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(payoutRows), 'Payout_Transfers');
       XLSX.writeFile(wb, `UDUS_SmartQR_Master_Backup_${new Date().toISOString().slice(0, 10)}.xlsx`);
     }
 
     return (
       <div className="space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <form onSubmit={(e) => { e.preventDefault(); onSaveRolePins(sugPin, examPin, pinAssoc || defaultAssoc?.id, assocPin); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
-            <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><KeyRound className="w-4 h-4 text-emerald-700" /> Executive &amp; Association Chapter PINs</h2>
-            <div className="grid grid-cols-2 gap-2">
-              <div><label className="font-bold text-slate-700">SUG Audit PIN</label><input type="text" maxLength={6} pattern="\d{6}" required value={sugPin} onChange={(e) => setSugPin(e.target.value)} className="w-full mt-1 p-2 border rounded font-mono bg-white text-slate-900" /></div>
-              <div><label className="font-bold text-slate-700">Exam Officer PIN</label><input type="text" maxLength={6} pattern="\d{6}" required value={examPin} onChange={(e) => setExamPin(e.target.value)} className="w-full mt-1 p-2 border rounded font-mono bg-white text-slate-900" /></div>
+          <form onSubmit={(e) => { e.preventDefault(); onSaveRolePins(sugPin, examPin, '', ''); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
+            <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><KeyRound className="w-4 h-4 text-emerald-700" /> SUG Executive &amp; Exam Officer PINs</h2>
+            <div className="grid grid-cols-2 gap-3">
+              <div><label className="font-bold text-slate-700">SUG Audit PIN</label><input type="text" maxLength={6} pattern="\d{6}" required value={sugPin} onChange={(e) => setSugPin(e.target.value)} className="w-full mt-1 p-2.5 border rounded font-mono bg-white text-slate-900" /></div>
+              <div><label className="font-bold text-slate-700">Exam Officer PIN</label><input type="text" maxLength={6} pattern="\d{6}" required value={examPin} onChange={(e) => setExamPin(e.target.value)} className="w-full mt-1 p-2.5 border rounded font-mono bg-white text-slate-900" /></div>
             </div>
-            <div className="grid grid-cols-3 gap-2 pt-2 border-t">
-              <div className="col-span-2"><label className="font-bold text-slate-700">Association (NACOS, NIMELSSA...)</label><select value={pinAssoc || defaultAssoc?.id || ''} onChange={(e) => { setPinAssoc(e.target.value); const a = data?.associations?.find((x: { id: string }) => x.id === e.target.value); if (a) setAssocPin(String(a.chapter_pin || '334455')); }} className="w-full mt-1 p-2 border rounded bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{(data?.associations || []).map((a: any) => <option key={a.id} value={a.id} className="bg-white text-slate-900">{a.code} — {a.name} (PIN: {a.chapter_pin})</option>)}</select></div>
-              <div><label className="font-bold text-slate-700">Chapter PIN</label><input type="text" maxLength={6} pattern="\d{6}" required value={assocPin} onChange={(e) => setAssocPin(e.target.value)} className="w-full mt-1 p-2 border rounded font-mono bg-white text-slate-900" /></div>
-            </div>
-            <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-800 text-white font-bold">Save Role &amp; Chapter PINs</button>
+            <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-800 text-white font-bold">Save SUG &amp; Exam Officer PINs</button>
           </form>
 
           <div className="bg-white p-5 rounded-xl border space-y-3 text-xs">
@@ -192,58 +174,50 @@ export function PrintAndReissueTabs({
               <button type="button" onClick={downloadMasterBackup} className="px-3 py-1.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold flex items-center gap-1"><Download className="w-3.5 h-3.5" /> Backup Excel (.xlsx)</button>
             </div>
             <p className="text-slate-600">Session: <strong>{data?.pricing?.active_session}</strong> • Tenure: <strong>{data?.pricing?.active_tenure}</strong></p>
-            <form onSubmit={(e) => { e.preventDefault(); if (confirm(`Freeze all cards for ${nextSession}${promoteLevels ? ' and promote 100L–400L students by +100L' : ''}?`)) { onNewSession(nextSession, promoteLevels); setNextSession(''); } }} className="space-y-2">
+            <form onSubmit={(e) => { e.preventDefault(); if (confirm(`Freeze all cards for ${nextSession}?`)) { onNewSession(nextSession, promoteLevels); setNextSession(''); } }} className="space-y-2">
               <label className="flex items-center gap-2 text-slate-700 font-semibold"><input type="checkbox" checked={promoteLevels} onChange={(e) => setPromoteLevels(e.target.checked)} /> Automatically promote Paid students by +100 Level (100L → 500L)</label>
               <div className="flex gap-2">
                 <input type="text" required placeholder="New Session (e.g. 2026/2027)" value={nextSession} onChange={(e) => setNextSession(e.target.value)} className="flex-1 p-2 border rounded bg-white text-slate-900" />
                 <button type="submit" disabled={loading} className="px-3 py-2 bg-amber-600 text-white font-bold rounded-lg">Start Session</button>
               </div>
             </form>
-            <form onSubmit={(e) => { e.preventDefault(); if (confirm(`Reset all SUG & Association PINs for ${nextTenure}?`)) { onRotateTenure(nextTenure); setNextTenure(''); } }} className="flex gap-2 pt-2 border-t">
-              <input type="text" required placeholder="New Tenure (e.g. 2026/2027 EXCO)" value={nextTenure} onChange={(e) => setNextTenure(e.target.value)} className="flex-1 p-2 border rounded bg-white text-slate-900" />
-              <button type="submit" disabled={loading} className="px-3 py-2 bg-slate-900 text-white font-bold rounded-lg">Reset Exco PINs</button>
+            <form onSubmit={(e) => { e.preventDefault(); if (confirm(`Rotate SUG Audit PIN for ${nextTenure}?`)) { onRotateTenure(nextTenure); setNextTenure(''); } }} className="flex gap-2 pt-2 border-t">
+              <input type="text" required placeholder="New SUG Tenure (e.g. 2026/2027 EXCO)" value={nextTenure} onChange={(e) => setNextTenure(e.target.value)} className="flex-1 p-2 border rounded bg-white text-slate-900" />
+              <button type="submit" disabled={loading} className="px-3 py-2 bg-slate-900 text-white font-bold rounded-lg">Reset SUG PIN</button>
             </form>
           </div>
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <form onSubmit={(e) => { e.preventDefault(); onSavePricing(Number(cardFee), Number(renewalFee), Number(reissueFee), Number(sugPct), Number(repPct), targetAssoc || defaultAssoc?.id, Number(assocPct)); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
-            <h2 className="font-bold text-sm text-slate-900">Negotiated Fees &amp; Percentage Splits (Editable Anytime)</h2>
+          <form onSubmit={(e) => { e.preventDefault(); onSavePricing(Number(cardFee), Number(renewalFee), Number(reissueFee), Number(sugPct), Number(repPct), '', 0); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
+            <h2 className="font-bold text-sm text-slate-900">SUG-Approved Fees &amp; Splits (Technical Baseline: ₦1,050 / ₦700)</h2>
             <div className="grid grid-cols-3 gap-2">
               <div><label className="font-bold text-slate-700">New Card (₦)</label><input type="number" required value={cardFee} onChange={(e) => setCardFee(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
               <div><label className="font-bold text-slate-700">Renewal (₦)</label><input type="number" required value={renewalFee} onChange={(e) => setRenewalFee(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
               <div><label className="font-bold text-slate-700">Reissue (₦)</label><input type="number" required value={reissueFee} onChange={(e) => setReissueFee(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
             </div>
             <div className="grid grid-cols-2 gap-2 pt-2 border-t">
-              <div><label className="font-bold text-slate-700">SUG Share (%)</label><input type="number" step="0.1" required value={sugPct} onChange={(e) => setSugPct(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
-              <div><label className="font-bold text-slate-700">Class Rep % (Bonus)</label><input type="number" step="0.1" required value={repPct} onChange={(e) => setRepPct(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
+              <div><label className="font-bold text-slate-700">SUG Surplus Share (%)</label><input type="number" step="0.1" required value={sugPct} onChange={(e) => setSugPct(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
+              <div><label className="font-bold text-slate-700">Class Rep Incentive (%)</label><input type="number" step="0.1" required value={repPct} onChange={(e) => setRepPct(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
             </div>
-            <div className="grid grid-cols-3 gap-2 pt-2 border-t">
-              <div className="col-span-2"><label className="font-bold text-slate-700">Association Chapter</label><select value={targetAssoc || defaultAssoc?.id || ''} onChange={(e) => { setTargetAssoc(e.target.value); const a = data?.associations?.find((x: { id: string }) => x.id === e.target.value); if (a) setAssocPct(String(a.percentage)); }} className="w-full mt-1 p-2 border rounded bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{(data?.associations || []).map((a: any) => <option key={a.id} value={a.id} className="bg-white text-slate-900">{a.code} — {a.name} ({a.percentage}%)</option>)}</select></div>
-              <div><label className="font-bold text-slate-700">Chapter %</label><input type="number" step="0.1" required value={assocPct} onChange={(e) => setAssocPct(e.target.value)} className="w-full mt-1 p-2 border rounded bg-white text-slate-900" /></div>
-            </div>
-            <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Update Agreed Prices &amp; Percentages</button>
+            <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-bold">Save SUG-Approved Rates</button>
           </form>
 
-          <form onSubmit={(e) => { e.preventDefault(); const aObj = data?.associations?.find((x: { id: string }) => x.id === (payAssoc || defaultAssoc?.id)); onSendPayout({ recipientType: payType, associationId: payAssoc || defaultAssoc?.id, recipientLabel: payType === 'SUG' ? 'UDUS SUG EXECUTIVE' : `${aObj?.code} (${aObj?.name})`, amount: Number(payAmount), bankName, accountNumber: acctNo, transactionRef: txRef }); setPayAmount(''); setTxRef(''); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
-            <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><Send className="w-4 h-4 text-emerald-700" /> Send Payout &amp; Transaction Details</h2>
+          <form onSubmit={(e) => { e.preventDefault(); onSendPayout({ recipientType: 'SUG', recipientLabel: 'UDUS SUG EXECUTIVE COUNCIL', amount: Number(payAmount), bankName, accountNumber: acctNo, transactionRef: txRef }); setPayAmount(''); setTxRef(''); }} className="bg-white p-5 rounded-xl border space-y-3 text-xs">
+            <h2 className="font-bold text-sm text-slate-900 flex items-center gap-1.5"><Send className="w-4 h-4 text-emerald-700" /> Log SUG Disbursement from Joint Account</h2>
             <div className="grid grid-cols-2 gap-2">
-              <select value={payType} onChange={(e) => setPayType(e.target.value as 'SUG' | 'ASSOCIATION')} className="p-2 border rounded bg-white text-slate-900"><option value="SUG">SUG (School-Wide Share)</option><option value="ASSOCIATION">Association Chapter Share</option></select>
-              {payType === 'ASSOCIATION' && <select value={payAssoc || defaultAssoc?.id || ''} onChange={(e) => setPayAssoc(e.target.value)} className="p-2 border rounded bg-white text-slate-900">{/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}{(data?.associations || []).map((a: any) => <option key={a.id} value={a.id} className="bg-white text-slate-900">{a.code}</option>)}</select>}
+              <input type="number" required placeholder="Amount Disbursed (₦)" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} className="p-2 border rounded bg-white text-slate-900" />
+              <input type="text" required placeholder="Destination Bank" value={bankName} onChange={(e) => setBankName(e.target.value)} className="p-2 border rounded bg-white text-slate-900" />
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <input type="number" required placeholder="Amount Sent (₦)" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} className="p-2 border rounded bg-white text-slate-900" />
-              <input type="text" required placeholder="Bank Name" value={bankName} onChange={(e) => setBankName(e.target.value)} className="p-2 border rounded bg-white text-slate-900" />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <input type="text" required placeholder="Account No" value={acctNo} onChange={(e) => setAcctNo(e.target.value)} className="p-2 border rounded font-mono bg-white text-slate-900" />
+              <input type="text" required placeholder="Account Number" value={acctNo} onChange={(e) => setAcctNo(e.target.value)} className="p-2 border rounded font-mono bg-white text-slate-900" />
               <input type="text" required placeholder="Tx Session / Ref ID" value={txRef} onChange={(e) => setTxRef(e.target.value)} className="p-2 border rounded font-mono bg-white text-slate-900" />
             </div>
-            <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold">Record Transfer (Pending Approval)</button>
+            <button type="submit" disabled={loading} className="w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold">Record SUG Disbursement (Pending Confirmation)</button>
           </form>
         </div>
 
         <div className="bg-white p-5 rounded-xl border overflow-x-auto text-xs">
-          <h3 className="font-bold text-sm text-slate-900 mb-2">Outgoing Payouts &amp; Confirmation Status</h3>
+          <h3 className="font-bold text-sm text-slate-900 mb-2">SUG Disbursement Log &amp; Confirmation Status</h3>
           <table className="w-full text-left"><thead className="bg-slate-50 border-b text-slate-700"><tr><th className="p-2">Recipient</th><th className="p-2">Amount</th><th className="p-2">Bank &amp; Account</th><th className="p-2">Tx Ref</th><th className="p-2">Status</th></tr></thead>
             <tbody className="divide-y text-slate-800">
               {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}

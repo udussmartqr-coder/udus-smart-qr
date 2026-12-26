@@ -113,6 +113,33 @@ export async function deleteSubAdminAccount(masterPin: string, subAdminId: strin
   await recordAuditLog(actor, 'SUB_ADMIN_REMOVED', `Revoked Sub-Admin access for ${label}`);
   return { success: true };
 }
+
+export async function createClassRepByAdmin(
+  pin: string,
+  input: { fullName: string; phone: string; admissionNumber: string; departmentId: string; level: number; repPin: string }
+) {
+  const actor = await resolveAdminActor(pin);
+  if (!actor.authorized || !actor.permissions.approve) return { success: false, error: 'Permission denied.' };
+  if (!/^\d{6}$/.test(input.repPin.trim())) return { success: false, error: 'Class Rep PIN must be 6 digits.' };
+
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from('class_reps').upsert(
+    {
+      full_name: input.fullName.trim().toUpperCase(),
+      phone: input.phone.trim(),
+      admission_number: input.admissionNumber.trim().toUpperCase(),
+      department_id: input.departmentId,
+      level: Number(input.level),
+      rep_pin: input.repPin.trim(),
+      is_approved: true,
+    },
+    { onConflict: 'admission_number' }
+  );
+
+  if (error) return { success: false, error: error.message };
+  await recordAuditLog(actor, 'CLASS_REP_CREATED', `Created Class Rep ${input.fullName.toUpperCase()} (${input.admissionNumber.toUpperCase()})`);
+  return { success: true };
+}
 export async function toggleClassRepApproval(pin: string, repId: string, approve: boolean, repName: string) {
   const actor = await resolveAdminActor(pin);
   if (!actor.authorized || !actor.permissions.approve) return { success: false, error: 'Permission denied.' };
